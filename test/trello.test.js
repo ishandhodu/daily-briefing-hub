@@ -6,25 +6,59 @@ import { fetchTrello } from '../lib/sources/trello.js';
 const bounds = todayBounds(new Date('2026-12-05T15:00:00Z'));
 const ok = (body) => ({ ok: true, status: 200, json: async () => body });
 
+const BOARDS = 'https://api.trello.com/1/members/me/boards?filter=open&fields=id&key=k&token=t';
+const cardsUrl = (id) => `https://api.trello.com/1/boards/${id}/cards?fields=name,due,dueComplete&filter=open&key=k&token=t`;
+// Fake fetch routed by exact URL; unknown URLs fail the test.
+const routed = (routes, seen = []) => async (u) => {
+  seen.push(u);
+  if (!(u in routes)) assert.fail(`unexpected request ${u}`);
+  return routes[u];
+};
+
 test('Trello: keeps open cards due today only', async () => {
-  let url;
-  const f = async (u) => {
-    url = u;
-    return ok([
+  const seen = [];
+  const f = routed({
+    [BOARDS]: ok([{ id: 'b1' }]),
+    [cardsUrl('b1')]: ok([
       { name: 'Keep', due: '2026-12-05T16:00:00.000Z', dueComplete: false },
       { name: 'Tomorrow', due: '2026-12-06T16:00:00.000Z', dueComplete: false },
       { name: 'Done', due: '2026-12-05T16:00:00.000Z', dueComplete: true },
       { name: 'NoDue', due: null, dueComplete: false },
-    ]);
-  };
+    ]),
+  }, seen);
   const r = await fetchTrello('k', 't', bounds, f);
-  assert.equal(url, 'https://api.trello.com/1/members/me/cards?fields=name,due,dueComplete&filter=open&key=k&token=t');
+  assert.deepEqual(seen, [BOARDS, cardsUrl('b1')]);
   assert.equal(r.name, 'Trello');
   assert.equal(r.items.length, 1);
   assert.deepEqual(r.items[0], {
     id: '', source: 'Trello', kind: 'task', title: 'Keep', start: '2026-12-05T16:00:00.000Z', end: null,
     allDay: false, overdue: false, group: 'morning', time: '11:00 AM',
   });
+});
+
+test('Trello: reads cards from every open board, sorted by due time', async () => {
+  const f = routed({
+    [BOARDS]: ok([{ id: 'b1' }, { id: 'b2' }]),
+    [cardsUrl('b1')]: ok([{ name: 'Late', due: '2026-12-05T20:00:00.000Z', dueComplete: false }]),
+    [cardsUrl('b2')]: ok([{ name: 'Early', due: '2026-12-05T14:00:00.000Z', dueComplete: false }]),
+  });
+  const r = await fetchTrello('k', 't', bounds, f);
+  assert.deepEqual(r.items.map((i) => i.title), ['Early', 'Late']);
+});
+
+test('Trello: no boards -> ok with no items', async () => {
+  const r = await fetchTrello('k', 't', bounds, routed({ [BOARDS]: ok([]) }));
+  assert.deepEqual([r.ok, r.items], [true, []]);
+});
+
+test('Trello: one failing board makes the whole source fail', async () => {
+  const f = routed({
+    [BOARDS]: ok([{ id: 'b1' }, { id: 'b2' }]),
+    [cardsUrl('b1')]: ok([{ name: 'Keep', due: '2026-12-05T16:00:00.000Z', dueComplete: false }]),
+    [cardsUrl('b2')]: { ok: false, status: 403 },
+  });
+  const r = await fetchTrello('k', 't', bounds, f);
+  assert.deepEqual([r.ok, r.error, r.items], [false, 'HTTP 403', []]);
 });
 
 test('Trello: no credentials -> configured false', async () => {

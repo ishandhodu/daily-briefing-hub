@@ -34,6 +34,14 @@ test('Todoist: overdue task is flagged', async () => {
   assert.equal(it.group, 'anytime');
 });
 
+test('Todoist: overdue timed task is anytime with no time', async () => {
+  const f = async () => page([{ content: 'Late timed', due: { date: '2026-12-03', datetime: '2026-12-03T15:00:00Z' } }]);
+  const [it] = (await fetchTodoist('tok', bounds, f)).items;
+  assert.equal(it.overdue, true);
+  assert.equal(it.group, 'anytime');
+  assert.equal(it.time, null);
+});
+
 test('Todoist: follows next_cursor', async () => {
   const urls = [];
   const f = async (url) => {

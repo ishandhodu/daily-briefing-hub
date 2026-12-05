@@ -25,6 +25,9 @@ function router(overrides = {}) {
     if (host === 'api.todoist.com') {
       return { ok: true, status: 200, json: async () => ({ results: [{ content: 'Read case', due: { date: '2026-12-05' } }], next_cursor: null }) };
     }
+    if (host === 'api.trello.com' && new URL(u).pathname === '/1/members/me/boards') {
+      return { ok: true, status: 200, json: async () => [{ id: 'b1' }] };
+    }
     if (host === 'api.trello.com') {
       return { ok: true, status: 200, json: async () => [{ name: 'Card', due: '2026-12-05T16:00:00Z', dueComplete: false }] };
     }
@@ -71,4 +74,12 @@ test('unset env vars are not configured', async () => {
   for (const s of r.sources.slice(1)) assert.equal(s.configured, false);
   assert.equal(f.calls.length, 1);
   assert.deepEqual(r.items.map((i) => i.id), ['td1']);
+});
+
+test('a fetcher that unexpectedly rejects becomes a failed source', async () => {
+  const env = { ...allEnv, get TODOIST_TOKEN() { throw new Error('boom'); } };
+  const r = await gatherToday(env, NOW, router());
+  const todoist = r.sources.find((s) => s.name === 'Todoist');
+  assert.deepEqual(todoist, { name: 'Todoist', configured: true, ok: false, error: 'Network error' });
+  assert.equal(r.items.some((i) => i.id === 'tr1'), true);
 });

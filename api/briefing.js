@@ -1,0 +1,53 @@
+import { checkPassword, readBody } from '../lib/auth.js';
+import { gatherToday } from '../lib/gather.js';
+import { buildPrompt } from '../lib/prompt.js';
+import { askModel, parseModelReply, rawEntries } from '../lib/model.js';
+import { todayBounds } from '../lib/today.js';
+
+export function makeBriefingHandler({ gather, ask, env, now }) {
+  return async function handler(req, res) {
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST' });
+    const body = readBody(req);
+    if (!checkPassword(body.password, env.APP_PASSWORD)) {
+      return res.status(401).json({ error: 'Wrong password.' });
+    }
+    const question = typeof body.question === 'string' ? body.question.trim() : '';
+    if (!question) return res.status(400).json({ error: 'Type a question or use the default.' });
+    if (question.length > 500) return res.status(400).json({ error: 'Keep the question under 500 characters.' });
+
+    try {
+      const when = now();
+      const { items, sources } = await gather(env, when);
+      if (!items.length) {
+        return res.status(200).json({ status: 'empty', message: 'Nothing due or scheduled today.', sources });
+      }
+      const fallback = () => res.status(200).json({
+        status: 'model_error',
+        message: "Couldn't build today's briefing. Here is the raw list:",
+        entries: rawEntries(items),
+        sources,
+      });
+      if (!env.OPENROUTER_API_KEY) return fallback();
+
+      let reply;
+      try {
+        const prompt = buildPrompt(question, items, todayBounds(when).dateKey);
+        reply = parseModelReply(await ask(prompt, env.OPENROUTER_API_KEY), items);
+      } catch {
+        return fallback();
+      }
+      if (reply.offTopic) return res.status(200).json({ status: 'offtopic', message: reply.note, sources });
+      if (!reply.entries.length) return fallback();
+      return res.status(200).json({ status: 'ok', note: reply.note, entries: reply.entries, sources });
+    } catch {
+      return res.status(500).json({ error: "Couldn't build today's briefing." });
+    }
+  };
+}
+
+export default makeBriefingHandler({
+  gather: gatherToday,
+  ask: askModel,
+  env: process.env,
+  now: () => new Date(),
+});

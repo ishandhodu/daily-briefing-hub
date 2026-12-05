@@ -78,3 +78,73 @@ test('fetchIcsSource returns parsed items on success', async () => {
   assert.equal(r.items.length, 1);
   assert.equal(r.items[0].source, 'Google');
 });
+
+const wrap = (...events) => `BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//t//EN\n${events.join('\n')}\nEND:VCALENDAR`;
+const vevent = (lines) => `BEGIN:VEVENT\n${lines.join('\n')}\nEND:VEVENT`;
+const NY = 'TZID=America/New_York';
+const parseText = (text) => parseIcsForToday(text, bounds, { source: 'Test', kind: 'event' });
+
+test('cancelled single event is excluded', () => {
+  const text = wrap(
+    vevent(['UID:c1', `DTSTART;${NY}:20261205T140000`, `DTEND;${NY}:20261205T150000`, 'STATUS:cancelled', 'SUMMARY:Gone']),
+    vevent(['UID:c2', `DTSTART;${NY}:20261205T160000`, `DTEND;${NY}:20261205T170000`, 'STATUS:CONFIRMED', 'SUMMARY:Stays']),
+  );
+  assert.deepEqual(parseText(text).map((i) => i.title), ['Stays']);
+});
+
+test('weekly series with a cancelled override for today shows nothing today', () => {
+  const text = wrap(
+    vevent(['UID:w1', `DTSTART;${NY}:20261121T090000`, `DTEND;${NY}:20261121T100000`, 'RRULE:FREQ=WEEKLY', 'SUMMARY:Standup']),
+    vevent(['UID:w1', `RECURRENCE-ID;${NY}:20261205T090000`, `DTSTART;${NY}:20261205T090000`, `DTEND;${NY}:20261205T100000`, 'STATUS:CANCELLED', 'SUMMARY:Standup']),
+  );
+  assert.deepEqual(parseText(text), []);
+});
+
+test('occurrence moved into today from another day shows at its new time', () => {
+  const text = wrap(
+    vevent(['UID:w2', `DTSTART;${NY}:20261121T090000`, `DTEND;${NY}:20261121T100000`, 'RRULE:FREQ=WEEKLY', 'SUMMARY:Standup']),
+    vevent(['UID:w2', `RECURRENCE-ID;${NY}:20261128T090000`, `DTSTART;${NY}:20261205T150000`, `DTEND;${NY}:20261205T160000`, 'SUMMARY:Standup moved']),
+  );
+  const items = parseText(text);
+  assert.deepEqual(items.map((i) => [i.title, i.time]), [['Standup', '9:00 AM – 10:00 AM'], ['Standup moved', '3:00 PM – 4:00 PM']]);
+});
+
+test('fetchIcsSource rewrites webcal:// to https://', async () => {
+  let seen;
+  const f = async (u) => { seen = u; return { ok: true, status: 200, text: async () => fixture('timed') }; };
+  await fetchIcsSource({ name: 'G', url: 'webcal://x.example/y.ics', kind: 'event' }, bounds, f);
+  assert.equal(seen, 'https://x.example/y.ics');
+});
+
+test('fetchIcsSource: thrown error becomes Network error without leaking the url', async () => {
+  const f = async (u) => { throw new Error(`failed ${u}`); };
+  const r = await fetchIcsSource({ name: 'G', url: 'https://secret.example/key.ics', kind: 'event' }, bounds, f);
+  assert.deepEqual([r.ok, r.error], [false, 'Network error']);
+});
+
+test("fetchIcsSource: unparseable calendar -> Couldn't read the calendar file", async () => {
+  const f = async () => ({ ok: true, status: 200, text: async () => 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:zzz\nRRULE:FREQ=BOGUS\nEND:VEVENT\nEND:VCALENDAR' });
+  const r = await fetchIcsSource({ name: 'G', url: 'https://x/y.ics', kind: 'event' }, bounds, f);
+  assert.deepEqual([r.ok, r.error], [false, "Couldn't read the calendar file"]);
+});
+
+test('multi-day timed event overlapping today shows as anytime (Fri-Sun on Saturday)', () => {
+  const text = wrap(vevent(['UID:m1', `DTSTART;${NY}:20261204T090000`, `DTEND;${NY}:20261206T170000`, 'SUMMARY:Conference']));
+  const [it] = parseText(text);
+  assert.equal(it.title, 'Conference');
+  assert.equal(it.group, 'anytime');
+  assert.equal(it.time, null);
+  assert.equal(it.allDay, false);
+});
+
+test('timed event that started yesterday and ends today shows Until time', () => {
+  const text = wrap(vevent(['UID:m2', `DTSTART;${NY}:20261204T220000`, `DTEND;${NY}:20261205T170000`, 'SUMMARY:Hackathon']));
+  const [it] = parseText(text);
+  assert.equal(it.time, 'Until 5:00 PM');
+  assert.equal(it.group, 'anytime');
+});
+
+test('timed event that ended exactly at midnight is not today', () => {
+  const text = wrap(vevent(['UID:m3', `DTSTART;${NY}:20261204T220000`, `DTEND;${NY}:20261205T000000`, 'SUMMARY:Late']));
+  assert.deepEqual(parseText(text), []);
+});

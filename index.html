@@ -5,94 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Daily Briefing Hub</title>
   <meta name="description" content="One page for my links, and one answer to: what do I have to do today?">
-  <style>
-    :root {
-      --paper: #f6f3ec;
-      --ink: #1d1d1b;
-      --muted: #6b6a64;
-      --rule: #d9d4c7;
-      --accent: #c2410c;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      background: var(--paper);
-      color: var(--ink);
-      font: 17px/1.6 Georgia, "Times New Roman", serif;
-    }
-    main {
-      max-width: 680px;
-      margin: 0 auto;
-      padding: 56px 24px 72px;
-    }
-    .dateline {
-      font: 600 12px/1 ui-sans-serif, system-ui, sans-serif;
-      letter-spacing: 0.14em;
-      text-transform: uppercase;
-      color: var(--muted);
-      border-top: 3px double var(--ink);
-      border-bottom: 1px solid var(--ink);
-      padding: 10px 0;
-      display: flex;
-      justify-content: space-between;
-      gap: 12px;
-    }
-    h1 {
-      font-size: clamp(40px, 9vw, 64px);
-      line-height: 1.02;
-      letter-spacing: -0.02em;
-      margin: 28px 0 12px;
-    }
-    .lede {
-      font-size: 21px;
-      margin: 0 0 32px;
-    }
-    .question {
-      font: 15px/1.4 ui-sans-serif, system-ui, sans-serif;
-      background: #fff;
-      border: 1px solid var(--rule);
-      border-left: 4px solid var(--accent);
-      padding: 16px 18px;
-      margin: 0 0 40px;
-    }
-    .question span { color: var(--muted); display: block; font-size: 13px; margin-bottom: 4px; }
-    h2 {
-      font: 600 13px/1 ui-sans-serif, system-ui, sans-serif;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      border-bottom: 1px solid var(--rule);
-      padding-bottom: 8px;
-      margin: 40px 0 16px;
-    }
-    ul { padding-left: 20px; margin: 0; }
-    li { margin-bottom: 8px; }
-    .tabs {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      list-style: none;
-      padding: 0;
-    }
-    .tabs li {
-      font: 14px/1 ui-sans-serif, system-ui, sans-serif;
-      border: 1px solid var(--ink);
-      padding: 9px 14px;
-      margin: 0;
-    }
-    .status {
-      font: 14px/1.5 ui-sans-serif, system-ui, sans-serif;
-      color: var(--muted);
-    }
-    .status strong { color: var(--accent); }
-    footer {
-      margin-top: 56px;
-      padding-top: 12px;
-      border-top: 1px solid var(--ink);
-      font: 13px/1.5 ui-sans-serif, system-ui, sans-serif;
-      color: var(--muted);
-    }
-    a { color: inherit; }
-  </style>
+  <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <main>
@@ -104,46 +17,25 @@
     <h1>Daily Briefing Hub</h1>
     <p class="lede">One page for my links, and one answer to the question I ask every morning.</p>
 
-    <div class="question">
-      <span>The question box will start with:</span>
-      What do I have to do today?
-    </div>
+    <div id="tabs" role="tablist" aria-label="Link groups" class="tabbar"></div>
+    <ul id="links" role="tabpanel" class="links"></ul>
 
-    <h2>Why</h2>
-    <p>My work is spread across a school Outlook account, two Gmail calendars, Canvas, Trello and Todoist, and nothing connects them. I once missed a Canvas assignment that I had to present at a client meeting on my Outlook calendar, because the two were in different apps.</p>
-
-    <h2>What it will do</h2>
-    <ul>
-      <li><strong>Tabbed launcher:</strong> my links grouped by part of my life.</li>
-      <li><strong>Password gate:</strong> nothing personal loads until the password is accepted.</li>
-      <li><strong>Today briefing:</strong> today's tasks, assignments and meetings from every source in one list, grouped by morning, afternoon and evening, with duplicates merged.</li>
-      <li><strong>Dependency flags:</strong> a meeting is flagged when something it depends on is due before it.</li>
-      <li><strong>Source status:</strong> if one source fails, the rest still show, with a note about which one is missing.</li>
-    </ul>
-
-    <h2>Tabs</h2>
-    <ul class="tabs">
-      <li>School</li>
-      <li>Jobs</li>
-      <li>Creative</li>
-      <li>Business</li>
-    </ul>
-
-    <h2>Sources</h2>
-    <p>Todoist · Trello · Canvas · Google Calendar (personal and business) · Outlook (school)</p>
-
-    <h2>Status</h2>
-    <p class="status"><strong>In progress.</strong> This is the landing page. The launcher, password gate and briefing come next.</p>
+    <section id="gate">
+      <h2>Briefing</h2>
+      <form id="login-form" class="row">
+        <label for="password" class="sr">Password</label>
+        <input id="password" type="password" autocomplete="current-password" placeholder="Password">
+        <button type="submit">Sign in</button>
+      </form>
+      <p id="login-msg" class="msg" role="alert"></p>
+    </section>
 
     <footer>
       Built by Ishan Dhodapkar for OIM 3690 at Babson College ·
       <a href="https://github.com/ishandhodu/daily-briefing-hub">Source on GitHub</a>
     </footer>
   </main>
-  <script>
-    document.getElementById('today').textContent = new Date().toLocaleDateString('en-US', {
-      weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
-    });
-  </script>
+  <script src="js/links.js"></script>
+  <script src="js/app.js"></script>
 </body>
 </html>

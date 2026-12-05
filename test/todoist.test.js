@@ -71,5 +71,29 @@ test('Todoist: HTTP 401 -> ok false', async () => {
 test('Todoist: network error becomes ok false', async () => {
   const r = await fetchTodoist('tok', bounds, async () => { throw new Error('boom'); });
   assert.equal(r.ok, false);
-  assert.equal(r.error, 'boom');
+  assert.equal(r.error, 'Network error');
+});
+
+test('Todoist: network error does not leak the token', async () => {
+  const r = await fetchTodoist('sekrit-token', bounds, async (url, opts) => {
+    throw new Error(`failed ${url} ${JSON.stringify(opts)}`);
+  });
+  assert.equal(r.ok, false);
+  assert.ok(!JSON.stringify(r).includes('sekrit-token'));
+});
+
+test('Todoist: floating morning time is Eastern wall time', async () => {
+  const f = async () => page([{ content: 'F', due: { date: '2026-12-05T10:00:00' } }]);
+  const [it] = (await fetchTodoist('tok', bounds, f)).items;
+  assert.equal(it.start, '2026-12-05T15:00:00.000Z');
+  assert.equal(it.time, '10:00 AM');
+  assert.equal(it.group, 'morning');
+  assert.equal(it.allDay, false);
+});
+
+test('Todoist: floating afternoon time groups as afternoon', async () => {
+  const f = async () => page([{ content: 'F', due: { date: '2026-12-05T14:00:00' } }]);
+  const [it] = (await fetchTodoist('tok', bounds, f)).items;
+  assert.equal(it.time, '2:00 PM');
+  assert.equal(it.group, 'afternoon');
 });

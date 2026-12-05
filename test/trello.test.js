@@ -41,7 +41,10 @@ test('Trello: HTTP 401 -> ok false', async () => {
 });
 
 test('Trello: network error does not leak credentials', async () => {
-  const r = await fetchTrello('k', 't', bounds, async () => { throw new Error('boom'); });
+  const r = await fetchTrello('KEY123', 'TOKEN456', bounds, async (url) => {
+    throw new Error(`request to ${url} failed`);
+  });
   assert.equal(r.ok, false);
-  assert.equal(r.error, 'boom');
+  assert.equal(r.error, 'Network error');
+  assert.ok(!r.error.includes('KEY123') && !r.error.includes('TOKEN456'));
 });

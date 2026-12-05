@@ -86,8 +86,8 @@ Nothing is stored in a database. The page fetches from each source only when I a
 ## What I do not know yet
 
 - **Outlook:** whether Babson lets me publish my calendar as an ICS link. My own example depends on it. If not, the hub leaves school meetings out and says so. *Result:* not yet tested.
-- **Reading the calendar files:** which library to use for ICS files in a Vercel function, and whether recurring meetings show up correctly on the right day. *Result:* not yet tested.
-- **Time zones:** whether Canvas and Outlook times come through in Eastern time, so "today" is actually today. *Result:* not yet tested.
-- **Trello:** how to get only the cards due today across my boards. *Result:* not yet tested.
+- **Reading the calendar files:** which library to use for ICS files in a Vercel function, and whether recurring meetings show up correctly on the right day. *Result:* I used node-ical, which expands recurring events, so they land on the right day.
+- **Time zones:** whether Canvas and Outlook times come through in Eastern time, so "today" is actually today. *Result:* the app works out "today" in Eastern time using `Intl`.
+- **Trello:** how to get only the cards due today across my boards. *Result:* I fetch my cards from Trello (`members/me/cards`) and pick the ones due today in code.
 - **Model:** one test call with the class key, to see how the reply is formatted and how long it takes with 25 or more items. *Result:* not yet tested.
 - **After the course:** the cost of my own OpenRouter key with a credit limit.

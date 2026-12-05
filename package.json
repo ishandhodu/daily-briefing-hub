@@ -1,1 +1,1 @@
-{"name":"daily-briefing-hub","private":true,"type":"module","scripts":{"test":"node --test"},"engines":{"node":">=20"},"dependencies":{"node-ical":"^0.27.7"}}
+{"name":"daily-briefing-hub","private":true,"type":"module","scripts":{"test":"node --test"},"engines":{"node":">=22"},"dependencies":{"node-ical":"^0.27.7"}}

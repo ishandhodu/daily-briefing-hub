@@ -4,6 +4,8 @@ import { buildPrompt } from '../lib/prompt.js';
 import { askModel, parseModelReply, rawEntries } from '../lib/model.js';
 import { todayBounds } from '../lib/today.js';
 
+export const config = { maxDuration: 60 };
+
 export function makeBriefingHandler({ gather, ask, env, now }) {
   return async function handler(req, res) {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST' });
@@ -33,13 +35,15 @@ export function makeBriefingHandler({ gather, ask, env, now }) {
       try {
         const prompt = buildPrompt(question, items, todayBounds(when).dateKey);
         reply = parseModelReply(await ask(prompt, env.OPENROUTER_API_KEY), items);
-      } catch {
+      } catch (err) {
+        console.error('briefing: model failed:', err.message);
         return fallback();
       }
-      if (reply.offTopic) return res.status(200).json({ status: 'offtopic', message: reply.note, sources });
+      if (reply.offTopic) return res.status(200).json({ status: 'offtopic', message: reply.note || 'I only answer questions about your day.', sources });
       if (!reply.entries.length) return fallback();
       return res.status(200).json({ status: 'ok', note: reply.note, entries: reply.entries, sources });
-    } catch {
+    } catch (err) {
+      console.error('briefing: unexpected error:', err.message);
       return res.status(500).json({ error: "Couldn't build today's briefing." });
     }
   };

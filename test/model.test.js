@@ -19,25 +19,65 @@ test('parses fenced JSON', () => {
   const text = 'Here you go\n```json\n' + reply([{ ids: ['td1'], title: 'X', group: 'morning', flag: null }]) + '\n```';
   const r = parseModelReply(text, items);
   assert.equal(r.offTopic, false);
-  assert.equal(r.entries.length, 1);
+  assert.equal(r.entries.length, items.length); // omitted items are appended
 });
 
 test('drops unknown ids', () => {
   const r = parseModelReply(reply([
     { ids: ['zz9'], title: 'Ghost', group: 'morning', flag: null },
     { ids: ['cv1', 'td1'], title: 'Case memo', group: 'morning', flag: 'Do it' },
-  ]), items);
+  ], { filtered: true }), items);
   assert.equal(r.entries.length, 1);
   assert.deepEqual(r.entries[0], {
     title: 'Case memo', group: 'morning', time: '10:00 AM', sources: ['Canvas', 'Todoist'], flag: 'Do it', overdue: true,
   });
 });
 
-test('invalid group falls back to the item own group', () => {
-  const r = parseModelReply(reply([{ ids: ['gp1'], title: 'Meet', group: 'noon', flag: null }]), items);
-  assert.equal(r.entries[0].group, 'afternoon');
-  assert.equal(r.entries[0].flag, null);
-  assert.equal(r.entries[0].overdue, false);
+test('group always comes from the items, never the model', () => {
+  for (const group of ['noon', 'evening', 'morning']) {
+    const r = parseModelReply(reply([{ ids: ['gp1'], title: 'Meet', group, flag: null }], { filtered: true }), items);
+    assert.equal(r.entries[0].group, 'afternoon');
+    assert.equal(r.entries[0].flag, null);
+    assert.equal(r.entries[0].overdue, false);
+  }
+  const merged = parseModelReply(reply([{ ids: ['tr1', 'td1'], title: 'x', group: 'evening', flag: null }], { filtered: true }), items);
+  assert.equal(merged.entries[0].group, 'morning'); // first timed item's group
+});
+
+test('single-id entry uses the item title, not the model title', () => {
+  const r = parseModelReply(reply([{ ids: ['gp1'], title: 'Invented title', group: 'afternoon', flag: null }], { filtered: true }), items);
+  assert.equal(r.entries[0].title, 'gp1');
+});
+
+test('merged entry keeps the model title only if it matches a referenced item title', () => {
+  const ok = parseModelReply(reply([{ ids: ['gp1', 'ol1'], title: '  OL1 ', flag: null }], { filtered: true }), items);
+  assert.equal(ok.entries[0].title, 'ol1');
+  const bad = parseModelReply(reply([{ ids: ['gp1', 'ol1'], title: 'Something else', flag: null }], { filtered: true }), items);
+  assert.equal(bad.entries[0].title, 'gp1');
+});
+
+test('repeated ids in later entries are dropped; an entry left empty is dropped', () => {
+  const r = parseModelReply(reply([
+    { ids: ['gp1', 'ol1'], title: 'gp1', flag: null },
+    { ids: ['gp1'], title: 'dup', flag: null },
+    { ids: ['gp1', 'td1'], title: 'x', flag: null },
+  ], { filtered: true }), items);
+  assert.equal(r.entries.length, 2);
+  assert.deepEqual(r.entries.map((e) => e.sources), [['Todoist'], ['Google (personal)', 'Outlook']]);
+});
+
+test('items the model omits are appended as their own entries when filtered is false or missing', () => {
+  for (const extra of [{ filtered: false }, {}]) {
+    const r = parseModelReply(reply([{ ids: ['gp1'], title: 'gp1', flag: null }], extra), items);
+    assert.equal(r.entries.length, 5);
+    assert.deepEqual(r.entries.map((e) => e.time), ['10:00 AM', '11:00 AM', '3:00 PM', '8:00 PM', null]);
+    assert.deepEqual(r.entries.find((e) => e.sources[0] === 'Trello'), { title: 'tr1', group: 'anytime', time: null, sources: ['Trello'], flag: null, overdue: false });
+  }
+});
+
+test('omitted items are not appended when filtered is true', () => {
+  const r = parseModelReply(reply([{ ids: ['gp1'], title: 'gp1', flag: null }], { filtered: true }), items);
+  assert.equal(r.entries.length, 1);
 });
 
 test('entries sort by group order then start time', () => {
@@ -48,7 +88,7 @@ test('entries sort by group order then start time', () => {
     { ids: ['gp1'], title: 'aft', group: 'afternoon', flag: null },
     { ids: ['cv1'], title: 'early morning', group: 'morning', flag: null },
   ]), items);
-  assert.deepEqual(r.entries.map((e) => e.title), ['early morning', 'late morning', 'aft', 'eve', 'any']);
+  assert.deepEqual(r.entries.map((e) => e.time), ['10:00 AM', '11:00 AM', '3:00 PM', '8:00 PM', null]);
 });
 
 test('off-topic reply has no entries', () => {
@@ -78,12 +118,36 @@ test('askModel reads output_text', async () => {
   assert.equal(seen.opts.headers['Content-Type'], 'application/json');
   assert.deepEqual(JSON.parse(seen.opts.body), {
     model: 'deepseek/deepseek-v4.1-flash-1017',
-    input: [{ role: 'system', content: 'i' }, { role: 'user', content: 'q' }],
+    input: 'i\n\nq',
   });
 });
 
+test('askModel passes an abort signal', async () => {
+  let signal;
+  const f = async (url, opts) => { signal = opts.signal; return { ok: true, status: 200, json: async () => ({ output_text: 'x' }) }; };
+  await askModel({ instructions: 'i', input: 'q' }, 'k', f);
+  assert.ok(signal instanceof AbortSignal);
+});
+
+test('askModel rejects when the request times out', async () => {
+  const f = (url, opts) => new Promise((resolve, reject) => {
+    opts.signal.addEventListener('abort', () => reject(opts.signal.reason));
+  });
+  await assert.rejects(askModel({ instructions: 'i', input: 'q' }, 'k', f, 20));
+});
+
+test('askModel ignores reasoning items and reads only message output text', async () => {
+  const data = {
+    output: [
+      { type: 'reasoning', content: [{ type: 'reasoning_text', text: 'thinking {not json}' }], summary: [{ text: '{"x":1}' }] },
+      { type: 'message', content: [{ type: 'output_text', text: '{"offTopic":false}' }, { type: 'refusal', text: 'nope' }] },
+    ],
+  };
+  assert.equal(await askModel({ instructions: 'i', input: 'q' }, 'k', okJson(data)), '{"offTopic":false}');
+});
+
 test('askModel reads nested output content', async () => {
-  const data = { output: [{ content: [{ text: 'a' }, { text: 'b' }] }, { content: [{ text: 'c' }] }] };
+  const data = { output: [{ content: [{ text: 'a' }, { text: 'b' }] }, { type: 'message', content: [{ type: 'output_text', text: 'c' }] }] };
   assert.equal(await askModel({ instructions: 'i', input: 'q' }, 'k', okJson(data)), 'abc');
 });
 
@@ -103,6 +167,8 @@ test('buildPrompt instructions contain the today-only, off-topic, no-invented-it
     'return one entry listing all of their ids',
     'set that meeting\'s flag to a short note',
     'Reply with JSON only, no other text',
+    '7. If the question asks for only part of the day (for example only meetings), return only those entries and set filtered to true. Otherwise filtered is false and every item must appear in some entry.',
+    '{"offTopic": false, "filtered": false, "note": "", "entries": [{"ids": ["cv1"], "title": "Case memo", "group": "morning", "flag": null}]}',
   ]) assert.ok(instructions.includes(phrase), phrase);
   const parsed = JSON.parse(input);
   assert.equal(parsed.today, '2026-12-05');

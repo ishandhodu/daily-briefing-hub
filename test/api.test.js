@@ -113,6 +113,12 @@ test('briefing: off-topic returns the note', async () => {
   assert.deepEqual(res.body, { status: 'offtopic', message: 'Ask about today.', sources: SOURCES });
 });
 
+test('briefing: off-topic with an empty note uses the default message', async () => {
+  const { handler } = setup({ ask: async () => JSON.stringify({ offTopic: true }) });
+  const res = await run(handler, { password: 'pw', question: 'weather?' });
+  assert.equal(res.body.message, 'I only answer questions about your day.');
+});
+
 test('briefing: ok returns note, entries, sources', async () => {
   const { handler, calls } = setup();
   const res = await run(handler, { password: 'pw', question: ' q ' });
@@ -125,11 +131,14 @@ test('briefing: ok returns note, entries, sources', async () => {
   assert.equal(calls.ask, 1);
 });
 
+const quiet = (t) => t.mock.method(console, 'error', () => {});
+
 const modelErrorBody = {
   status: 'model_error',
   message: "Couldn't build today's briefing. Here is the raw list:",
 };
-test('briefing: model_error when ask throws', async () => {
+test('briefing: model_error when ask throws', async (t) => {
+  quiet(t);
   const { handler } = setup({ ask: async () => { throw new Error('Model HTTP 500'); } });
   const res = await run(handler, { password: 'pw', question: 'q' });
   assert.equal(res.code, 200);
@@ -146,7 +155,8 @@ test('briefing: model_error when OPENROUTER_API_KEY unset (no model call)', asyn
   assert.equal(calls.ask, 0);
 });
 
-test('briefing: model_error when reply is unparseable', async () => {
+test('briefing: model_error when reply is unparseable', async (t) => {
+  quiet(t);
   const { handler } = setup({ ask: async () => 'not json' });
   const res = await run(handler, { password: 'pw', question: 'q' });
   assert.equal(res.body.status, 'model_error');
@@ -154,15 +164,33 @@ test('briefing: model_error when reply is unparseable', async () => {
 });
 
 test('briefing: model_error when reply has zero usable entries but items exist', async () => {
-  const { handler } = setup({ ask: async () => JSON.stringify({ offTopic: false, note: 'x', entries: [{ ids: ['zz9'] }] }) });
+  const { handler } = setup({ ask: async () => JSON.stringify({ offTopic: false, filtered: true, note: 'x', entries: [{ ids: ['zz9'] }] }) });
   const res = await run(handler, { password: 'pw', question: 'q' });
   assert.equal(res.body.status, 'model_error');
   assert.equal(res.body.entries[0].title, 'Write essay');
 });
 
-test('briefing: unexpected exception gives generic 500 with no details', async () => {
+test('briefing: unexpected exception gives generic 500 with no details', async (t) => {
+  quiet(t);
   const { handler } = setup({ gather: async () => { throw new Error('secret-token-123 at /var/x'); } });
   const res = await run(handler, { password: 'pw', question: 'q' });
   assert.deepEqual([res.code, res.body], [500, { error: "Couldn't build today's briefing." }]);
   assert.ok(!JSON.stringify(res.body).includes('secret'));
+});
+
+test('briefing: logs only the error message, never keys, bodies or the password', async (t) => {
+  const log = quiet(t);
+  const { handler } = setup({ ask: async () => { throw new Error('Model HTTP 500'); } });
+  await run(handler, { password: 'pw', question: 'secret question' });
+  const { handler: h2 } = setup({ gather: async () => { throw new Error('gather blew up'); } });
+  await run(h2, { password: 'pw', question: 'q' });
+  assert.deepEqual(log.mock.calls.map((c) => c.arguments), [
+    ['briefing: model failed:', 'Model HTTP 500'],
+    ['briefing: unexpected error:', 'gather blew up'],
+  ]);
+});
+
+test('briefing: exports maxDuration 60', async () => {
+  const mod = await import('../api/briefing.js');
+  assert.deepEqual(mod.config, { maxDuration: 60 });
 });

@@ -4,6 +4,10 @@
   var GROUPS = [['morning', 'Morning'], ['afternoon', 'Afternoon'], ['evening', 'Evening'], ['anytime', 'Anytime']];
   var $ = function (id) { return document.getElementById(id); };
   var inFlight = false;
+  var loginBusy = false;
+  // Bumped on sign-out, on each login attempt and on each Ask; a response whose
+  // token is no longer current is stale and ignored.
+  var token = 0;
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -111,6 +115,7 @@
     sessionStorage.removeItem(KEY);
     var s = $('ask');
     if (s) s.remove();
+    token++;
     inFlight = false;
     $('password').value = '';
     $('gate').hidden = false;
@@ -119,9 +124,14 @@
 
   $('login-form').addEventListener('submit', function (e) {
     e.preventDefault();
+    if (loginBusy) return;
+    loginBusy = true;
+    $('login-btn').disabled = true;
+    var t = ++token;
     var pw = $('password').value;
     setLoginMsg('');
     post('/api/login', { password: pw }).then(function (res) {
+      if (t !== token) return;
       if (res.status === 200) {
         sessionStorage.setItem(KEY, pw);
         $('password').value = '';
@@ -133,14 +143,19 @@
         setLoginMsg('Something went wrong. Try again.');
       }
     }).catch(function () {
-      setLoginMsg("Couldn't reach the hub. Check your connection and try again.");
+      if (t === token) setLoginMsg("Couldn't reach the hub. Check your connection and try again.");
+    }).then(function () {
+      loginBusy = false;
+      $('login-btn').disabled = false;
     });
   });
 
   // Silent re-check of a stored password on load.
   var stored = sessionStorage.getItem(KEY);
   if (stored) {
+    var rt = token;
     post('/api/login', { password: stored }).then(function (res) {
+      if (rt !== token) return;
       if (res.status === 200) showAsk();
       else if (res.status === 401) sessionStorage.removeItem(KEY);
     }).catch(function () { /* stay signed out; keep stored password */ });
@@ -157,6 +172,7 @@
       return;
     }
     inFlight = true;
+    var t = ++token;
     msg.textContent = '';
     out.textContent = '';
     var btn = $('ask-btn');
@@ -170,11 +186,10 @@
         });
       })
       .then(function (r) {
+        if (t !== token) return;
         if (r.status === 401) { signOut('Wrong password.'); return; }
         out.textContent = '';
-        if (r.status === 400) {
-          msg.textContent = r.data.error || 'Something went wrong.';
-        } else if (r.status !== 200) {
+        if (r.status !== 200) {
           out.appendChild(el('p', 'msg', r.data.error || 'Something went wrong.'));
           out.appendChild(retryButton());
         } else {
@@ -182,11 +197,13 @@
         }
       })
       .catch(function () {
+        if (t !== token) return;
         out.textContent = '';
         out.appendChild(el('p', 'msg', "Couldn't reach the hub. Check your connection and try again."));
         out.appendChild(retryButton());
       })
       .then(function () {
+        if (t !== token) return;
         inFlight = false;
         var b = $('ask-btn');
         if (b) b.disabled = false;

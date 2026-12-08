@@ -44,3 +44,7 @@ Outlook is optional. If it isn't connected, school meetings are left out.
 Gmail is optional too. The hub reads every inbox tab (Primary, Promotions, Social, Updates) from the last 24 hours, up to 50 emails, read-only, and sends only the sender, subject and the first 200 characters of each email to the model. Delete the app password in Google to cut off access at any time.
 
 Weather comes from Open-Meteo (free, no key). The browser asks once for your location; if you decline, it shows Wellesley, MA. Place names come from BigDataCloud's free reverse geocoder. Both calls run in the browser, not on the server.
+
+## Side panel
+
+The button at the top right opens a panel with your avatar and name, the questions you asked recently, and the status of each source. Pin it to keep it docked on wide screens. Click the pencil to pick one of 12 pixel avatars (cut from a sprite sheet into `img/avatars/`) and set a name. The panel remembers its state in this browser only (localStorage); it never stores the hub password or any email content.

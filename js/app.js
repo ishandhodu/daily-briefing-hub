@@ -111,7 +111,13 @@
     });
   }
 
+  function panel(method) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    if (window.hubPanel) window.hubPanel[method].apply(null, args);
+  }
+
   function showAsk() {
+    panel('signedIn', true);
     $('gate').hidden = true;
     if ($('ask')) return;
     var s = el('section');
@@ -151,6 +157,7 @@
   }
 
   function signOut(msg) {
+    panel('signedIn', false);
     sessionStorage.removeItem(KEY);
     var s = $('ask');
     if (s) s.remove();
@@ -228,6 +235,7 @@
         if (t !== token) return;
         if (r.status === 401) { signOut('Wrong password.'); return; }
         out.textContent = '';
+        panel('recordAsk', q, r.status === 200 ? r.data.status : 'error', r.status === 200 ? r.data.sources : null);
         if (r.status !== 200) {
           out.appendChild(el('p', 'msg', r.data.error || 'Something went wrong.'));
           out.appendChild(retryButton());
@@ -238,6 +246,7 @@
       .catch(function () {
         if (t !== token) return;
         out.textContent = '';
+        panel('recordAsk', q, 'error', null);
         out.appendChild(el('p', 'msg', "Couldn't reach the hub. Check your connection and try again."));
         out.appendChild(retryButton());
       })

@@ -207,7 +207,7 @@ test('briefing: email-only day still asks the model and returns the summary', as
   assert.equal(res.body.status, 'ok');
   assert.deepEqual(res.body.entries, []);
   assert.equal(res.body.email.summary, 'Lee wants the memo.');
-  assert.deepEqual(res.body.email.needsReply, [{ from: 'Prof. Lee', subject: 'Memo feedback', time: '9:00 AM' }]);
+  assert.deepEqual(res.body.email.sections, [{ key: 'reply', title: 'Needs a reply', emails: [{ from: 'Prof. Lee', subject: 'Memo feedback', time: '9:00 AM' }] }]);
   assert.equal(calls.gather, 1);
 });
 
@@ -216,7 +216,7 @@ test('briefing: model failure still lists the emails', async (t) => {
   const { handler } = setup({ emails: [email('em1', 'Memo feedback')], ask: async () => { throw new Error('Model HTTP 500'); } });
   const res = await run(handler, { password: 'pw', question: 'q' });
   assert.equal(res.body.status, 'model_error');
-  assert.deepEqual(res.body.email, { summary: '', needsReply: [], all: [{ from: 'Prof. Lee', subject: 'Memo feedback', time: '9:00 AM' }] });
+  assert.deepEqual(res.body.email, { summary: '', sections: [], all: [{ from: 'Prof. Lee', subject: 'Memo feedback', time: '9:00 AM' }] });
 });
 
 test('briefing: emails but no summary and no entries falls back to the raw list', async () => {

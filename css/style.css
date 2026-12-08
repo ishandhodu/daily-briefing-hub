@@ -41,6 +41,13 @@ h2 {
   padding-bottom: 8px;
   margin: 40px 0 16px;
 }
+h3.subhead {
+  font: 600 12px/1 ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 24px 0 8px;
+}
 a { color: inherit; }
 [hidden] { display: none !important; }
 .sr { position: absolute; left: -9999px; }

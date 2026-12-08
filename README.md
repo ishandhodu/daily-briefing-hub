@@ -41,7 +41,7 @@ Set these in `.env` locally and in Vercel for the deployed site.
 
 Outlook is optional. If it isn't connected, school meetings are left out.
 
-Gmail is optional too. The hub reads the Primary tab of the inbox from the last 24 hours, read-only, and sends only the sender, subject and the first 200 characters of each email to the model. Delete the app password in Google to cut off access at any time.
+Gmail is optional too. The hub reads every inbox tab (Primary, Promotions, Social, Updates) from the last 24 hours, up to 50 emails, read-only, and sends only the sender, subject and the first 200 characters of each email to the model. Delete the app password in Google to cut off access at any time.
 
 ## Change the links
 

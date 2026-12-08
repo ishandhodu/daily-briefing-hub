@@ -69,6 +69,7 @@ test('Gmail: reads the primary inbox read-only and maps emails newest first', as
   assert.equal(r.ok, true);
   assert.deepEqual(log.lock, { path: 'INBOX', opts: { readOnly: true } });
   assert.deepEqual(log.search, { query: { gmraw: GMAIL_QUERY }, opts: { uid: true } });
+  assert.equal(GMAIL_QUERY, 'in:inbox newer_than:1d'); // every inbox tab, no category filter
   assert.equal(log.released, true);
   assert.equal(log.loggedOut, true);
   assert.deepEqual(r.emails.map((e) => e.subject), ['Quick call?', 'Case memo feedback', 'Last night']);
@@ -82,14 +83,14 @@ test('Gmail: reads the primary inbox read-only and maps emails newest first', as
   assert.equal(r.emails[2].time, 'Yesterday 5:00 PM');
 });
 
-test('Gmail: drops mail older than 24 hours and keeps only the newest 25', async () => {
-  const many = Array.from({ length: 30 }, (_, i) => msg(i + 1, { at: new Date(NOW - (30 - i) * 60000).toISOString() }));
+test('Gmail: drops mail older than 24 hours and keeps only the newest 50', async () => {
+  const many = Array.from({ length: 60 }, (_, i) => msg(i + 1, { at: new Date(NOW - (60 - i) * 60000).toISOString() }));
   many.push(msg(99, { at: '2026-12-04T14:00:00Z' })); // 25 hours ago, but the newest UID
   const { factory, log } = fakeClient(many);
   const r = await fetchGmail('u', 'p', bounds, NOW, factory);
   assert.equal(log.fetches[0].range.split(',').length, MAX_EMAILS);
   assert.equal(r.emails.some((e) => e.subject === 'Subject 99'), false);
-  assert.equal(r.emails[0].subject, 'Subject 30');
+  assert.equal(r.emails[0].subject, 'Subject 60');
 });
 
 test('Gmail: no mail is ok with no emails and no fetches', async () => {

@@ -262,13 +262,16 @@
     if (!email) return;
     out.appendChild(el('h2', null, 'Email'));
     if (email.summary) out.appendChild(el('p', 'note', email.summary));
-    // With a summary, list only what needs a reply; without one, list everything.
-    var rows = email.summary ? (email.needsReply || []) : (email.all || []);
-    if (email.summary && rows.length) out.appendChild(el('p', 'msg', 'Needs a reply:'));
-    if (!rows.length) return;
-    var ul = el('ul', 'entries');
-    rows.forEach(function (m) { ul.appendChild(emailRow(m)); });
-    out.appendChild(ul);
+    var sections = email.sections && email.sections.length
+      ? email.sections
+      : [{ title: '', emails: email.all || [] }];
+    sections.forEach(function (s) {
+      if (!s.emails || !s.emails.length) return;
+      if (s.title) out.appendChild(el('h3', 'subhead', s.title + ' (' + s.emails.length + ')'));
+      var ul = el('ul', 'entries');
+      s.emails.forEach(function (m) { ul.appendChild(emailRow(m)); });
+      out.appendChild(ul);
+    });
   }
 
   function render(out, d) {

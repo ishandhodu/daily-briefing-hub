@@ -27,7 +27,7 @@ export function makeBriefingHandler({ gather, ask, env, now }) {
         status: 'model_error',
         message: "Couldn't build today's briefing. Here is the raw list:",
         entries: rawEntries(items),
-        email: emails.length ? { summary: '', needsReply: [], all: rawEmails(emails) } : null,
+        email: emails.length ? { summary: '', sections: [], all: rawEmails(emails) } : null,
         sources,
       });
       if (!env.OPENROUTER_API_KEY) return fallback();

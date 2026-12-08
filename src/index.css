@@ -155,6 +155,33 @@
 }
 @keyframes shimmer { to { background-position: -200% 0; } }
 
+/* VEX logo: blinks now and then; hops, wiggles its ears, opens its mouth and
+   throws pixel sparks when hovered or tapped. Stepped timing keeps it pixel-y. */
+.vex-logo { cursor: default; }
+.vex-logo svg * { transform-box: fill-box; }
+.vex-eyes { transform-origin: center; animation: vex-blink 5.5s steps(1) infinite; }
+.vex-mouth-fill { opacity: 1; }
+.vex-sparks rect { opacity: 0; }
+.vex-logo.poked .vex-hop { animation: vex-hop 0.6s steps(6) both; }
+.vex-logo.poked .vex-ear-l { animation: vex-ear 0.6s steps(1) both; }
+.vex-logo.poked .vex-ear-r { animation: vex-ear 0.6s steps(1) 0.1s both; }
+.vex-logo.poked .vex-mouth-fill { animation: vex-mouth 0.9s steps(1) both; }
+.vex-logo.poked .vex-eyes { animation: vex-happy 0.9s steps(1), vex-blink 5.5s steps(1) 0.9s infinite; }
+.vex-logo.poked .vex-sparks rect { animation: vex-spark 0.7s steps(1) both; }
+.vex-logo.poked .vex-sparks rect:nth-child(2) { animation-delay: 0.08s; }
+.vex-logo.poked .vex-sparks rect:nth-child(3) { animation-delay: 0.16s; }
+.vex-logo.poked .vex-sparks rect:nth-child(4) { animation-delay: 0.24s; }
+@keyframes vex-blink { 0%, 94% { transform: scaleY(1); } 96% { transform: scaleY(0.5); } 98% { transform: scaleY(1); } }
+@keyframes vex-hop {
+  0%, 100% { transform: translateY(0); }
+  33% { transform: translateY(-2px); }
+  66% { transform: translateY(-1px); }
+}
+@keyframes vex-ear { 0%, 100% { transform: translateY(0); } 25% { transform: translateY(-1px); } 50% { transform: translateY(0); } 75% { transform: translateY(-1px); } }
+@keyframes vex-mouth { 0%, 100% { opacity: 1; } 10%, 85% { opacity: 0; } }
+@keyframes vex-happy { 0%, 100% { transform: scaleY(1); } 15%, 80% { transform: scaleY(0.5); } }
+@keyframes vex-spark { 0%, 100% { opacity: 0; transform: translate(0, 0); } 20% { opacity: 1; } 60% { opacity: 1; transform: translate(0, -1px); } 80% { opacity: 0; } }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation: none !important; }
 }

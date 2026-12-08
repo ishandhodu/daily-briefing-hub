@@ -212,13 +212,40 @@ function Icon({ name, className = 'size-5', strokeWidth = 1.6 }: { name: IconNam
   );
 }
 
-function Logo() {
-  // A "V" stroke: VEX's mark.
+// VEX's mark: a pixel creature shaped like a V, on a 9x9 grid.
+// Ears and body are separate groups so they can move on their own when poked.
+const BODY: [number, number, number][] = [ // [x, y, width]
+  [0, 2, 9], [0, 3, 2], [3, 3, 3], [7, 3, 2], [0, 4, 2], [3, 4, 3], [7, 4, 2],
+  [1, 5, 3], [5, 5, 3], [2, 6, 5], [3, 7, 3], [4, 8, 1],
+];
+const EAR_L: [number, number, number][] = [[0, 0, 1], [0, 1, 2]];
+const EAR_R: [number, number, number][] = [[8, 0, 1], [7, 1, 2]];
+const SPARKS: [number, number][] = [[-2, 1], [10, 2], [-1, 7], [9, 7]];
+const px = (cells: [number, number, number][]) =>
+  cells.map(([x, y, w]) => <rect key={`${x}-${y}`} x={x} y={y} width={w} height={1} />);
+
+function Logo({ size = 'size-8' }: { size?: string }) {
+  const [poke, setPoke] = useState(0);
   return (
-    <svg viewBox="0 0 32 32" className="size-8" aria-hidden="true">
-      <rect x="1" y="1" width="30" height="30" rx="9" className="fill-accent themed" />
-      <path d="M9.5 10.5 16 22l6.5-11.5" fill="none" stroke="var(--on-accent)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
+    <span className={cx('vex-logo inline-grid place-items-center', poke > 0 && 'poked')} key={poke}
+      onPointerEnter={() => setPoke((n) => n + 1)} onClick={() => setPoke((n) => n + 1)}
+      role="img" aria-label="VEX">
+      <svg viewBox="-3 -2 15 12" className={cx(size, 'overflow-visible')} shapeRendering="crispEdges" aria-hidden="true">
+        <g className="vex-sparks fill-accent">{SPARKS.map(([x, y]) => <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} />)}</g>
+        <g className="vex-hop">
+          <g className="fill-accent themed">
+            <g className="vex-ear-l">{px(EAR_L)}</g>
+            <g className="vex-ear-r">{px(EAR_R)}</g>
+            {px(BODY)}
+          </g>
+          <g className="vex-eyes" style={{ fill: 'var(--on-accent)' }}>
+            <rect x={2} y={3} width={1} height={2} /><rect x={6} y={3} width={1} height={2} />
+          </g>
+          <rect className="vex-mouth" x={4} y={5} width={1} height={1} style={{ fill: 'var(--on-accent)' }} />
+          <rect className="vex-mouth-fill fill-accent" x={4} y={5} width={1} height={1} />
+        </g>
+      </svg>
+    </span>
   );
 }
 
@@ -288,7 +315,7 @@ function SignIn({ onSignedIn, notice }: { onSignedIn: (pw: string) => void; noti
   return (
     <main className="grid min-h-dvh place-items-center px-6">
       <Card className="w-full max-w-sm p-8">
-        <Logo />
+        <Logo size="size-14" />
         <h1 className="head mt-6 text-3xl text-ink">VEX</h1>
         <p className="mt-2 text-muted">Your daily brief is private. Enter your password to open it.</p>
         <form onSubmit={submit} className="mt-6 space-y-3">

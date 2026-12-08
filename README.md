@@ -1,6 +1,6 @@
 # Daily Briefing Hub
 
-Muse: a personal daily brief behind a password gate. Once signed in, it pulls today's tasks, events and email from Todoist, Trello, Canvas, my calendars and Gmail and lays them out as one report: a focus task, the day's events, small checkable tasks, an inbox summary, the weather and an evening reflection question. A React + TypeScript front end (Vite, Tailwind CSS v4) plus Vercel Node functions. Nothing is stored on the server.
+VEX: a personal daily brief behind a password gate. Once signed in, it pulls today's tasks, events and email from Todoist, Trello, Canvas, my calendars and Gmail and lays them out as one report: a focus task, the day's events, small checkable tasks, an inbox summary, the weather and an evening reflection question. A React + TypeScript front end (Vite, Tailwind CSS v4) plus Vercel Node functions. Nothing is stored on the server.
 
 Live: https://ishan-briefing-hub.vercel.app
 

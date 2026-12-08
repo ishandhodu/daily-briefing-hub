@@ -213,11 +213,11 @@ function Icon({ name, className = 'size-5', strokeWidth = 1.6 }: { name: IconNam
 }
 
 function Logo() {
-  // A crescent "M" stroke: Muse's mark.
+  // A "V" stroke: VEX's mark.
   return (
     <svg viewBox="0 0 32 32" className="size-8" aria-hidden="true">
       <rect x="1" y="1" width="30" height="30" rx="9" className="fill-accent themed" />
-      <path d="M9 21.5V11l7 7.5 7-7.5v10.5" fill="none" stroke="var(--on-accent)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M9.5 10.5 16 22l6.5-11.5" fill="none" stroke="var(--on-accent)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -279,7 +279,7 @@ function SignIn({ onSignedIn, notice }: { onSignedIn: (pw: string) => void; noti
       else if (res.status === 401) { setMsg('That password is not right. Try again.'); setPw(''); }
       else setMsg('Something went wrong on the server. Try again.');
     } catch {
-      setMsg("Couldn't reach Muse. Check your connection and try again.");
+      setMsg("Couldn't reach VEX. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -289,7 +289,7 @@ function SignIn({ onSignedIn, notice }: { onSignedIn: (pw: string) => void; noti
     <main className="grid min-h-dvh place-items-center px-6">
       <Card className="w-full max-w-sm p-8">
         <Logo />
-        <h1 className="head mt-6 text-3xl text-ink">Muse</h1>
+        <h1 className="head mt-6 text-3xl text-ink">VEX</h1>
         <p className="mt-2 text-muted">Your daily brief is private. Enter your password to open it.</p>
         <form onSubmit={submit} className="mt-6 space-y-3">
           <label htmlFor="pw" className="sr-only">Password</label>
@@ -676,7 +676,7 @@ function museGuidance(id: MuseId, c: DayContext): { lead: string; body: string }
     case 'ogle':
       return broken.length
         ? { lead: `${plural(broken.length, 'source')} went quiet.`, body: `${broken.map((s) => s.name).join(' and ')} could not be reached, so check them directly today.` }
-        : { lead: 'All sources are in view.', body: `Muse read ${plural(c.sources.filter((s) => s.configured).length, 'source')} for this brief. Nothing is hidden.` };
+        : { lead: 'All sources are in view.', body: `VEX read ${plural(c.sources.filter((s) => s.configured).length, 'source')} for this brief. Nothing is hidden.` };
     case 'blip':
       return { lead: 'Pace, not panic.', body: `${plural(c.events.length, 'event')} and ${plural(c.tasks.length + (c.focus ? 1 : 0), 'task')} fit in a normal day. Take a real break between them.` };
     case 'wisp':
@@ -898,7 +898,7 @@ export default function App() {
       if (!res.ok) { setBrief({ phase: 'error', message: data.error || "Couldn't build today's brief." }); return; }
       setBrief({ phase: 'ready', data: data as Brief, at: Date.now() });
     } catch {
-      if (id === request.current) setBrief({ phase: 'error', message: "Couldn't reach Muse. Check your connection." });
+      if (id === request.current) setBrief({ phase: 'error', message: "Couldn't reach VEX. Check your connection." });
     }
   }, [signOut]);
 

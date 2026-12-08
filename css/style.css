@@ -103,8 +103,6 @@ h2 {
 .hero[data-sky="dawn"] { background: linear-gradient(160deg, #e8765a, #8e5bd6); }
 .hero[data-sky="dusk"] { background: linear-gradient(160deg, #f0743e, #6b3fa0); }
 .hero[data-sky="night"] { background: linear-gradient(160deg, #0b1d3a, #2c4a80); }
-.hero { position: relative; overflow: hidden; isolation: isolate; }
-.hero > canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; display: block; }
 .hero p { margin: 0; }
 .clock-face {
   font: 200 clamp(56px, 12vw, 84px)/1 -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;

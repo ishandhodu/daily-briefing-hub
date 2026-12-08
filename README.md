@@ -44,5 +44,3 @@ Outlook is optional. If it isn't connected, school meetings are left out.
 Gmail is optional too. The hub reads every inbox tab (Primary, Promotions, Social, Updates) from the last 24 hours, up to 50 emails, read-only, and sends only the sender, subject and the first 200 characters of each email to the model. Delete the app password in Google to cut off access at any time.
 
 Weather comes from Open-Meteo (free, no key). The browser asks once for your location; if you decline, it shows Wellesley, MA. Place names come from BigDataCloud's free reverse geocoder. Both calls run in the browser, not on the server.
-
-The animated sky behind the clock is the Firmament gradient from GetLayers (getlayers.ai), ported from its single-file WebGL2 source into `js/sky.js`. Only its palette, tilt and vignette were changed. Browsers without WebGL2 show a plain CSS gradient instead.

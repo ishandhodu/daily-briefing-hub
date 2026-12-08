@@ -160,12 +160,12 @@
 .vex-logo { cursor: default; }
 .vex-logo svg * { transform-box: fill-box; }
 .vex-eyes { transform-origin: center; animation: vex-blink 5.5s steps(1) infinite; }
-.vex-mouth-fill { opacity: 1; }
+.vex-mouth { opacity: 0; }
 .vex-sparks rect { opacity: 0; }
 .vex-logo.poked .vex-hop { animation: vex-hop 0.6s steps(6) both; }
 .vex-logo.poked .vex-ear-l { animation: vex-ear 0.6s steps(1) both; }
 .vex-logo.poked .vex-ear-r { animation: vex-ear 0.6s steps(1) 0.1s both; }
-.vex-logo.poked .vex-mouth-fill { animation: vex-mouth 0.9s steps(1) both; }
+.vex-logo.poked .vex-mouth { animation: vex-mouth 0.9s steps(1) both; }
 .vex-logo.poked .vex-eyes { animation: vex-happy 0.9s steps(1), vex-blink 5.5s steps(1) 0.9s infinite; }
 .vex-logo.poked .vex-sparks rect { animation: vex-spark 0.7s steps(1) both; }
 .vex-logo.poked .vex-sparks rect:nth-child(2) { animation-delay: 0.08s; }
@@ -178,7 +178,7 @@
   66% { transform: translateY(-1px); }
 }
 @keyframes vex-ear { 0%, 100% { transform: translateY(0); } 25% { transform: translateY(-1px); } 50% { transform: translateY(0); } 75% { transform: translateY(-1px); } }
-@keyframes vex-mouth { 0%, 100% { opacity: 1; } 10%, 85% { opacity: 0; } }
+@keyframes vex-mouth { 0%, 100% { opacity: 0; } 10%, 85% { opacity: 1; } }
 @keyframes vex-happy { 0%, 100% { transform: scaleY(1); } 15%, 80% { transform: scaleY(0.5); } }
 @keyframes vex-spark { 0%, 100% { opacity: 0; transform: translate(0, 0); } 20% { opacity: 1; } 60% { opacity: 1; transform: translate(0, -1px); } 80% { opacity: 0; } }
 

@@ -39,7 +39,7 @@ function router(overrides = {}) {
 
 const allEnv = {
   TODOIST_TOKEN: 't', TRELLO_KEY: 'k', TRELLO_TOKEN: 'tt',
-  CANVAS_ICS_URL: 'https://canvas.example/a.ics',
+  CANVAS_ICS_URL: 'https://canvas.example/feeds/calendars/user_a.ics',
   GCAL_PERSONAL_ICS_URL: 'https://gp.example/a.ics',
   GCAL_BUSINESS_ICS_URL: 'https://gb.example/a.ics',
   OUTLOOK_ICS_URL: 'https://ol.example/a.ics',

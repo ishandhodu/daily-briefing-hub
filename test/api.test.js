@@ -219,8 +219,8 @@ test('briefing: model failure still splits real mail from spam', async (t) => {
   const res = await run(handler, { password: 'pw', question: 'q' });
   assert.equal(res.body.status, 'model_error');
   assert.deepEqual(res.body.email, { summary: '', sections: [
-    { key: 'other', title: 'Other', folded: false, emails: [line('Memo feedback')] },
     { key: 'spam', title: 'Spam and irrelevant', folded: true, emails: [line('Sale')] },
+    { key: 'unsorted', title: 'Unsorted', folded: false, emails: [line('Memo feedback')] },
   ] });
 });
 

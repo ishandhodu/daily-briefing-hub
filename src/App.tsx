@@ -214,6 +214,9 @@ const PATHS = {
   close: 'M6 6l12 12M18 6 6 18',
   alert: 'M12 4 2.8 19.5h18.4L12 4ZM12 10v4M12 16.8h.01',
   dot: 'M12 12h.01',
+  briefcase: 'M3.5 8h17v11.5h-17zM9 8V5h6v3M3.5 13h17',
+  coin: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17ZM14.5 9.5c-.4-.9-1.4-1.5-2.5-1.5-1.5 0-2.5.8-2.5 2s1 1.6 2.5 2 2.5.8 2.5 2-1 2-2.5 2c-1.2 0-2.2-.6-2.6-1.5M12 6.5V8M12 16v1.5',
+  trash: 'M5 7h14M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13',
   board: 'M4.5 4.5h15v15h-15zM9.5 4.5v15M14.5 4.5v9',
   school: 'M2.5 9.5 12 5l9.5 4.5L12 14 2.5 9.5ZM6.5 11.5v4c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5v-4M21.5 9.5V15',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
@@ -233,7 +236,7 @@ function Icon({ name, className = 'size-5', strokeWidth = 1.6 }: { name: IconNam
 // Ears and body are separate groups so they can move on their own when poked.
 const BODY: [number, number, number][] = [ // [x, y, width]
   [0, 2, 9], [0, 3, 2], [3, 3, 3], [7, 3, 2], [0, 4, 2], [3, 4, 3], [7, 4, 2],
-  [1, 5, 3], [5, 5, 3], [2, 6, 5], [3, 7, 3], [4, 8, 1],
+  [1, 5, 7], [2, 6, 5], [3, 7, 3], [4, 8, 1],
 ];
 const EAR_L: [number, number, number][] = [[0, 0, 1], [0, 1, 2]];
 const EAR_R: [number, number, number][] = [[8, 0, 1], [7, 1, 2]];
@@ -259,7 +262,6 @@ function Logo({ size = 'size-8' }: { size?: string }) {
             <rect x={2} y={3} width={1} height={2} /><rect x={6} y={3} width={1} height={2} />
           </g>
           <rect className="vex-mouth" x={4} y={5} width={1} height={1} style={{ fill: 'var(--on-accent)' }} />
-          <rect className="vex-mouth-fill fill-accent" x={4} y={5} width={1} height={1} />
         </g>
       </svg>
     </span>
@@ -347,6 +349,29 @@ function SignIn({ onSignedIn, notice }: { onSignedIn: (pw: string) => void; noti
         </form>
         <p role="alert" className="mt-3 min-h-6 font-ui text-sm text-warn">{msg}</p>
       </Card>
+    </main>
+  );
+}
+
+/* ============================================================
+   Start: one button between signing in and the brief, so it runs on cue
+   ============================================================ */
+
+function Start({ name, onStart, onSignOut }: { name: string; onStart: () => void; onSignOut: () => void }) {
+  const now = useNow(60_000);
+  return (
+    <main className="grid min-h-dvh place-items-center px-6">
+      <div className="flex max-w-xl flex-col items-center text-center">
+        <Logo size="size-20" />
+        <h1 className="head mt-8 text-[clamp(36px,6vw,56px)] leading-[1.05] text-ink">
+          Good {partOfDay(now.getHours())}, <span className="font-serif font-normal italic tracking-normal">{name}.</span>
+        </h1>
+        <button type="button" onClick={onStart} autoFocus
+          className="themed mt-10 rounded-control bg-accent px-8 py-4 font-ui text-lg font-bold text-on-accent shadow-card hover:opacity-90">
+          What do I have to do today?
+        </button>
+        <button type="button" onClick={onSignOut} className="mt-6 font-ui text-sm font-semibold text-muted hover:text-ink">Sign out</button>
+      </div>
     </main>
   );
 }
@@ -865,27 +890,38 @@ function SchoolSection({ school, source }: { school: School; source?: Source }) 
   );
 }
 
-function MailBucket({ section }: { section: MailSection }) {
-  const [open, setOpen] = useState(!section.folded);
+// The four email cards always show, so the layout stays the same from day to day.
+const MAIL_CARDS: { key: string; title: string; icon: IconName; empty: string }[] = [
+  { key: 'action', title: 'Action items', icon: 'flag', empty: 'Nothing waiting on you.' },
+  { key: 'job', title: 'Job alerts', icon: 'briefcase', empty: 'No job emails today.' },
+  { key: 'finance', title: 'Finance', icon: 'coin', empty: 'No money emails today.' },
+  { key: 'spam', title: 'Spam and irrelevant', icon: 'trash', empty: 'Nothing to ignore.' },
+];
+
+function MailCard({ title, icon, empty, section }: { title: string; icon: IconName; empty: string; section?: MailSection }) {
+  const emails = section?.emails ?? [];
+  const folded = !!section?.folded;
+  const [open, setOpen] = useState(!folded);
   const [all, setAll] = useState(false);
-  const shown = all ? section.emails : section.emails.slice(0, 5);
+  const shown = all ? emails : emails.slice(0, 4);
   return (
-    <div className="border-t border-line pt-4 themed">
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 className={cx('font-ui text-sm font-bold', section.key === 'action' ? 'text-accent' : 'text-ink')}>{section.title}</h3>
-        {section.folded ? (
-          <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="font-ui text-xs font-semibold text-muted hover:text-ink">
-            {open ? 'Hide' : `Show ${section.emails.length}`}
-          </button>
-        ) : (
-          <span className="font-ui text-xs font-semibold text-muted">{section.emails.length}</span>
-        )}
+    <Card as="article" className="flex flex-col p-5">
+      <div className="flex items-center gap-3">
+        <span className="themed grid size-9 shrink-0 place-items-center rounded-control bg-accent-soft text-accent"><Icon name={icon} className="size-[18px]" /></span>
+        <h3 className="font-ui text-[15px] font-bold text-ink">{title}</h3>
+        <span className="ml-auto font-ui text-sm font-bold tabular-nums text-muted">{emails.length}</span>
       </div>
-      {open && (
+      {!emails.length ? (
+        <p className="mt-4 text-sm text-muted">{empty}</p>
+      ) : !open ? (
+        <button type="button" onClick={() => setOpen(true)} aria-expanded={false} className="mt-4 self-start font-ui text-sm font-semibold text-accent hover:underline">
+          Show {plural(emails.length, 'email')}
+        </button>
+      ) : (
         <>
-          <ul className="mt-1">
+          <ul className="mt-3 divide-y divide-line">
             {shown.map((m, i) => (
-              <li key={i} className="grid grid-cols-[1fr_auto] gap-x-4 py-2">
+              <li key={i} className="grid grid-cols-[1fr_auto] gap-x-3 py-2.5">
                 <p className="flex min-w-0 items-center gap-2 font-ui text-sm font-bold text-ink">
                   {m.unread && <span aria-label="Unread" className="size-1.5 shrink-0 rounded-full bg-accent" />}
                   <span className="truncate">{m.from}</span>
@@ -895,25 +931,33 @@ function MailBucket({ section }: { section: MailSection }) {
               </li>
             ))}
           </ul>
-          {section.emails.length > 5 && (
-            <button type="button" onClick={() => setAll((v) => !v)} className="mt-1 font-ui text-sm font-semibold text-accent hover:underline">
-              {all ? 'Show fewer' : `Show ${plural(section.emails.length - 5, 'more email')}`}
-            </button>
-          )}
+          <div className="mt-auto flex gap-4 pt-2">
+            {emails.length > 4 && (
+              <button type="button" onClick={() => setAll((v) => !v)} className="font-ui text-sm font-semibold text-accent hover:underline">
+                {all ? 'Show fewer' : `Show ${plural(emails.length - 4, 'more email')}`}
+              </button>
+            )}
+            {folded && (
+              <button type="button" onClick={() => setOpen(false)} className="font-ui text-sm font-semibold text-muted hover:text-ink">Hide</button>
+            )}
+          </div>
         </>
       )}
-    </div>
+    </Card>
   );
 }
 
 function EmailSection({ email, source }: { email: Brief['email']; source?: Source }) {
   if (!source?.configured) return <p className="text-muted">Gmail isn't connected, so there are no emails to sort.</p>;
-  if (!email || !email.sections.length) return <p className="text-muted">No new email in the last 24 hours.</p>;
+  const find = (key: string) => email?.sections.find((x) => x.key === key);
+  const unsorted = find('unsorted');
   return (
     <div className="space-y-5">
-      {email.summary && <p className="max-w-[62ch] text-[17px] leading-relaxed text-ink">{email.summary}</p>}
-      <div className="grid gap-x-10 gap-y-5 md:grid-cols-2">
-        {email.sections.map((sec) => <MailBucket key={sec.key} section={sec} />)}
+      {email?.summary && <p className="max-w-[62ch] text-[17px] leading-relaxed text-ink">{email.summary}</p>}
+      {!email?.sections.length && <p className="text-muted">No new email in the last 24 hours.</p>}
+      <div className="grid gap-3 sm:grid-cols-2">
+        {MAIL_CARDS.map((c) => <MailCard key={c.key} title={c.title} icon={c.icon} empty={c.empty} section={find(c.key)} />)}
+        {unsorted && <MailCard title="Not sorted this time" icon="mail" empty="" section={unsorted} />}
       </div>
     </div>
   );
@@ -933,6 +977,15 @@ function SourcesCard({ sources }: { sources: Source[] }) {
           </li>
         ))}
       </ul>
+      {shown.some((s) => s.configured && !s.ok) && (
+        <ul className="mt-4 space-y-2 border-t border-line pt-3 themed">
+          {shown.filter((s) => s.configured && !s.ok).map((s) => (
+            <li key={s.name} className="text-[13px] leading-snug text-muted">
+              <span className="font-ui font-bold text-warn">{sourceName(s.name)}:</span> {s.error || "couldn't be reached"}.
+            </li>
+          ))}
+        </ul>
+      )}
     </Card>
   );
 }
@@ -1017,6 +1070,8 @@ export default function App() {
   const [password, setPassword] = useState<string | null>(() => sessionStorage.getItem(KEY.password));
   const [notice, setNotice] = useState('');
   const [brief, setBrief] = useState<BriefState>({ phase: 'loading' });
+  // Nothing is fetched until the start button is pressed, even after a reload.
+  const [started, setStarted] = useState(false);
   const [nav, setNav] = useState<NavId>('brief');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const now = useNow(30_000);
@@ -1035,6 +1090,7 @@ export default function App() {
     request.current++;
     window.speechSynthesis?.cancel();
     setPassword(null);
+    setStarted(false);
     setNotice(msg);
   }, []);
 
@@ -1057,7 +1113,7 @@ export default function App() {
     }
   }, [signOut]);
 
-  useEffect(() => { if (password) load(password); }, [password, load]);
+  useEffect(() => { if (password && started) load(password); }, [password, started, load]);
 
   // Keep only today's ticks and saves so old days do not pile up.
   useEffect(() => {
@@ -1123,6 +1179,9 @@ export default function App() {
   }, [data, plan, school, part, profile.name, weather]);
   const minutes = Math.max(1, Math.round(script.split(/\s+/).length / 160));
 
+  if (password && !started) {
+    return <Start name={profile.name} onStart={() => { setStarted(true); window.scrollTo(0, 0); }} onSignOut={() => signOut()} />;
+  }
   if (!password) {
     return <SignIn notice={notice} onSignedIn={(pw) => { sessionStorage.setItem(KEY.password, pw); setNotice(''); setPassword(pw); }} />;
   }

@@ -15,10 +15,10 @@ const post = (body) => ({ method: 'POST', body });
 const SOURCES = [{ name: 'Todoist', configured: true, ok: true }];
 const item = (id, title, extra = {}) => ({ id, title, source: 'Todoist', group: 'anytime', time: null, start: null, overdue: false, ...extra });
 
-function setup({ items = [item('td1', 'Write essay')], ask, gather, env = { APP_PASSWORD: 'pw', OPENROUTER_API_KEY: 'k' } } = {}) {
+function setup({ items = [item('td1', 'Write essay')], emails, ask, gather, env = { APP_PASSWORD: 'pw', OPENROUTER_API_KEY: 'k' } } = {}) {
   const calls = { gather: 0, ask: 0 };
   const handler = makeBriefingHandler({
-    gather: gather || (async () => { calls.gather++; return { items, sources: SOURCES }; }),
+    gather: gather || (async () => { calls.gather++; return { items, emails, sources: SOURCES }; }),
     ask: ask || (async () => { calls.ask++; return JSON.stringify({ offTopic: false, note: 'hi', entries: [{ ids: ['td1'], title: 'Write essay' }] }); }),
     env,
     now: () => new Date('2026-12-05T15:00:00Z'),
@@ -193,4 +193,39 @@ test('briefing: logs only the error message, never keys, bodies or the password'
 test('briefing: exports maxDuration 60', async () => {
   const mod = await import('../api/briefing.js');
   assert.deepEqual(mod.config, { maxDuration: 60 });
+});
+
+const email = (id, subject) => ({ id, source: 'Gmail', from: 'Prof. Lee', subject, snippet: 's', time: '9:00 AM', unread: true });
+
+test('briefing: email-only day still asks the model and returns the summary', async () => {
+  const { handler, calls } = setup({
+    items: [],
+    emails: [email('em1', 'Memo feedback')],
+    ask: async () => JSON.stringify({ offTopic: false, filtered: true, note: '', entries: [], email: { summary: 'Lee wants the memo.', replyIds: ['em1'] } }),
+  });
+  const res = await run(handler, { password: 'pw', question: 'Summarize my emails' });
+  assert.equal(res.body.status, 'ok');
+  assert.deepEqual(res.body.entries, []);
+  assert.equal(res.body.email.summary, 'Lee wants the memo.');
+  assert.deepEqual(res.body.email.needsReply, [{ from: 'Prof. Lee', subject: 'Memo feedback', time: '9:00 AM' }]);
+  assert.equal(calls.gather, 1);
+});
+
+test('briefing: model failure still lists the emails', async (t) => {
+  quiet(t);
+  const { handler } = setup({ emails: [email('em1', 'Memo feedback')], ask: async () => { throw new Error('Model HTTP 500'); } });
+  const res = await run(handler, { password: 'pw', question: 'q' });
+  assert.equal(res.body.status, 'model_error');
+  assert.deepEqual(res.body.email, { summary: '', needsReply: [], all: [{ from: 'Prof. Lee', subject: 'Memo feedback', time: '9:00 AM' }] });
+});
+
+test('briefing: emails but no summary and no entries falls back to the raw list', async () => {
+  const { handler } = setup({
+    items: [],
+    emails: [email('em1', 'Memo feedback')],
+    ask: async () => JSON.stringify({ offTopic: false, note: '', entries: [] }),
+  });
+  const res = await run(handler, { password: 'pw', question: 'q' });
+  assert.equal(res.body.status, 'model_error');
+  assert.equal(res.body.email.all.length, 1);
 });

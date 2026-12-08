@@ -1,7 +1,7 @@
 import { checkPassword, readBody } from '../lib/auth.js';
 import { gatherToday } from '../lib/gather.js';
 import { buildPrompt } from '../lib/prompt.js';
-import { askModel, parseModelReply, rawEntries } from '../lib/model.js';
+import { askModel, parseModelReply, rawEntries, rawEmails } from '../lib/model.js';
 import { todayBounds } from '../lib/today.js';
 
 export const config = { maxDuration: 60 };
@@ -19,29 +19,30 @@ export function makeBriefingHandler({ gather, ask, env, now }) {
 
     try {
       const when = now();
-      const { items, sources } = await gather(env, when);
-      if (!items.length) {
+      const { items, emails = [], sources } = await gather(env, when);
+      if (!items.length && !emails.length) {
         return res.status(200).json({ status: 'empty', message: 'Nothing due or scheduled today.', sources });
       }
       const fallback = () => res.status(200).json({
         status: 'model_error',
         message: "Couldn't build today's briefing. Here is the raw list:",
         entries: rawEntries(items),
+        email: emails.length ? { summary: '', needsReply: [], all: rawEmails(emails) } : null,
         sources,
       });
       if (!env.OPENROUTER_API_KEY) return fallback();
 
       let reply;
       try {
-        const prompt = buildPrompt(question, items, todayBounds(when).dateKey);
-        reply = parseModelReply(await ask(prompt, env.OPENROUTER_API_KEY), items);
+        const prompt = buildPrompt(question, items, todayBounds(when).dateKey, emails);
+        reply = parseModelReply(await ask(prompt, env.OPENROUTER_API_KEY), items, emails);
       } catch (err) {
         console.error('briefing: model failed:', err.message);
         return fallback();
       }
       if (reply.offTopic) return res.status(200).json({ status: 'offtopic', message: reply.note || 'I only answer questions about your day.', sources });
-      if (!reply.entries.length) return fallback();
-      return res.status(200).json({ status: 'ok', note: reply.note, entries: reply.entries, sources });
+      if (!reply.entries.length && !(reply.email && reply.email.summary)) return fallback();
+      return res.status(200).json({ status: 'ok', note: reply.note, entries: reply.entries, email: reply.email, sources });
     } catch (err) {
       console.error('briefing: unexpected error:', err.message);
       return res.status(500).json({ error: "Couldn't build today's briefing." });

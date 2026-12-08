@@ -246,6 +246,29 @@
     return li;
   }
 
+  function emailRow(m) {
+    var li = el('li', 'entry');
+    li.appendChild(el('span', 'time', m.time || ''));
+    li.appendChild(el('span', 'title', m.subject));
+    var tags = el('div');
+    tags.appendChild(el('span', 'tag', m.from));
+    li.appendChild(tags);
+    return li;
+  }
+
+  function emailSection(out, email) {
+    if (!email) return;
+    out.appendChild(el('h2', null, 'Email'));
+    if (email.summary) out.appendChild(el('p', 'note', email.summary));
+    // With a summary, list only what needs a reply; without one, list everything.
+    var rows = email.summary ? (email.needsReply || []) : (email.all || []);
+    if (email.summary && rows.length) out.appendChild(el('p', 'msg', 'Needs a reply:'));
+    if (!rows.length) return;
+    var ul = el('ul', 'entries');
+    rows.forEach(function (m) { ul.appendChild(emailRow(m)); });
+    out.appendChild(ul);
+  }
+
   function render(out, d) {
     var b = banner(d.sources);
     if (b) out.appendChild(b);
@@ -257,7 +280,8 @@
       out.appendChild(el('p', 'msg', d.message));
       var ul = el('ul', 'entries');
       (d.entries || []).forEach(function (e) { ul.appendChild(entryNode(e)); });
-      out.appendChild(ul);
+      if (ul.childNodes.length) out.appendChild(ul);
+      emailSection(out, d.email);
       // Avoid two Try again buttons when the banner already has one.
       if (!out.querySelector('.banner button')) out.appendChild(retryButton());
       return;
@@ -271,5 +295,6 @@
       items.forEach(function (e) { ul.appendChild(entryNode(e)); });
       out.appendChild(ul);
     });
+    emailSection(out, d.email);
   }
 })();

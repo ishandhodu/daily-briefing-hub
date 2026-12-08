@@ -47,7 +47,7 @@ const allEnv = {
 
 test('gatherToday runs every configured source', async () => {
   const r = await gatherToday(allEnv, NOW, router());
-  assert.deepEqual(r.sources.map((s) => s.name), ['Todoist', 'Trello', 'Canvas', 'Google (personal)', 'Google (business)', 'Outlook']);
+  assert.deepEqual(r.sources.map((s) => s.name), ['Todoist', 'Trello', 'Canvas', 'Google (personal)', 'Google (business)', 'Outlook', 'Gmail']);
   assert.deepEqual(r.items.map((i) => i.id), ['td1', 'tr1', 'cv1', 'gp1', 'gb1', 'ol1']);
   assert.equal(r.items.find((i) => i.id === 'cv1').kind, 'assignment');
   assert.equal(r.items.find((i) => i.id === 'gp1').kind, 'event');
@@ -82,4 +82,28 @@ test('a fetcher that unexpectedly rejects becomes a failed source', async () => 
   const todoist = r.sources.find((s) => s.name === 'Todoist');
   assert.deepEqual(todoist, { name: 'Todoist', configured: true, ok: false, error: 'Network error' });
   assert.equal(r.items.some((i) => i.id === 'tr1'), true);
+});
+
+test('Gmail emails get em ids and stay out of items', async () => {
+  const client = {
+    on() {}, async connect() {}, async logout() {},
+    async getMailboxLock() { return { release() {} }; },
+    async search() { return [7]; },
+    async fetchAll(range, q) {
+      if (q.bodyParts) return [{ uid: 7, bodyParts: new Map([['1', Buffer.from('hi')]]) }];
+      return [{ uid: 7, envelope: { from: [{ name: 'Lee' }], subject: 'Hello' }, internalDate: new Date('2026-12-05T14:00:00Z'), flags: new Set(), bodyStructure: { type: 'text/plain' } }];
+    },
+  };
+  const r = await gatherToday({ GMAIL_USER: 'u', GMAIL_APP_PASSWORD: 'p' }, NOW, router(), 8000, () => client);
+  assert.deepEqual(r.emails.map((e) => [e.id, e.subject, e.snippet]), [['em1', 'Hello', 'hi']]);
+  assert.deepEqual(r.items, []);
+  assert.equal(r.sources.find((s) => s.name === 'Gmail').ok, true);
+});
+
+test('a Gmail login that never finishes times out without blocking the rest', async () => {
+  const client = { on() {}, connect: () => new Promise(() => {}), async logout() {} };
+  const r = await gatherToday({ TODOIST_TOKEN: 't', GMAIL_USER: 'u', GMAIL_APP_PASSWORD: 'p' }, NOW, router(), 50, () => client);
+  assert.deepEqual(r.sources.find((s) => s.name === 'Gmail'), { name: 'Gmail', configured: true, ok: false, error: 'Timed out' });
+  assert.deepEqual(r.items.map((i) => i.id), ['td1']);
+  assert.deepEqual(r.emails, []);
 });

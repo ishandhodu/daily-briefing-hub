@@ -36,8 +36,12 @@ Set these in `.env` locally and in Vercel for the deployed site.
 | `GCAL_PERSONAL_ICS_URL` | Google Calendar settings -> Secret address in iCal format |
 | `GCAL_BUSINESS_ICS_URL` | Google Calendar settings -> Secret address in iCal format |
 | `OUTLOOK_ICS_URL` | Outlook: Settings -> Calendar -> Shared calendars -> Publish, ICS link |
+| `GMAIL_USER` | The Gmail address to read |
+| `GMAIL_APP_PASSWORD` | myaccount.google.com/apppasswords (needs 2-Step Verification) |
 
 Outlook is optional. If it isn't connected, school meetings are left out.
+
+Gmail is optional too. The hub reads the Primary tab of the inbox from the last 24 hours, read-only, and sends only the sender, subject and the first 200 characters of each email to the model. Delete the app password in Google to cut off access at any time.
 
 ## Change the links
 

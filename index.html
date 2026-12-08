@@ -3,82 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Daily Briefing Hub</title>
-  <meta name="description" content="One answer to: what do I have to do today?">
-  <link rel="stylesheet" href="css/style.css">
+  <title>Muse</title>
+  <meta name="description" content="Muse: one calm daily brief of what matters today.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=Manrope:wght@500;600;700;800&family=Playfair+Display:ital,wght@0,500;0,600;1,400;1,500&display=swap" rel="stylesheet">
 </head>
 <body>
-  <main>
-    <h1 id="greeting">Daily Briefing Hub</h1>
-
-    <section id="now" class="hero" data-sky="day" aria-label="Time and weather">
-      <div class="clock">
-        <p class="clock-face"><span id="clock-time">--:--</span><span id="clock-ampm" class="ampm"></span></p>
-        <p id="today" class="today"></p>
-      </div>
-      <div class="weather">
-        <p id="place" class="place"></p>
-        <p id="temp" class="temp">--°</p>
-        <p id="cond" class="cond"></p>
-        <p id="hilo" class="hilo"></p>
-      </div>
-    </section>
-
-    <section id="gate">
-      <h2><span class="icon icon-briefing" aria-hidden="true">✦</span>Briefing</h2>
-      <form id="login-form" class="row">
-        <label for="password" class="sr">Password</label>
-        <input id="password" type="password" autocomplete="current-password" placeholder="Password">
-        <button type="submit" id="login-btn">Sign in</button>
-      </form>
-      <p id="login-msg" class="msg" role="alert"></p>
-    </section>
-
-    <footer>
-      Built by Ishan Dhodapkar for OIM 3690 at Babson College.
-      <a href="https://github.com/ishandhodu/daily-briefing-hub">Source on GitHub</a>
-    </footer>
-  </main>
-
-  <button id="panel-toggle" class="panel-toggle" type="button" aria-controls="side" aria-expanded="false">
-    <img id="toggle-avatar" alt="" width="28" height="28">
-  </button>
-
-  <aside id="side" class="side" aria-label="Profile and activity">
-    <div class="side-bar">
-      <button id="panel-pin" class="icon-btn" type="button" aria-pressed="false" title="Pin panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3l6 6-3 1-4 4 1 5-2 2-4-4-5 5-1-1 5-5-4-4 2-2 5 1 4-4z"/></svg><span class="sr">Pin panel</span></button>
-      <button id="panel-close" class="icon-btn" type="button" title="Close panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg><span class="sr">Close panel</span></button>
-    </div>
-    <div class="side-profile">
-      <div class="side-avatar">
-        <img id="side-avatar" alt="" width="96" height="96">
-        <button id="edit-avatar" class="edit-avatar" type="button" title="Change avatar and name"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg><span class="sr">Change avatar and name</span></button>
-      </div>
-      <p id="side-name" class="side-name"></p>
-      <p id="side-status" class="side-status idle">Signed out</p>
-    </div>
-    <div class="side-tabs" role="tablist" aria-label="Panel sections">
-      <button id="tab-recent" type="button" role="tab" aria-controls="pane-recent" title="Recent questions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg><span>Recent</span></button>
-      <button id="tab-sources" type="button" role="tab" aria-controls="pane-sources" title="Sources"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg><span>Sources</span></button>
-    </div>
-    <div id="pane-recent" class="side-pane" role="tabpanel" aria-labelledby="tab-recent"></div>
-    <div id="pane-sources" class="side-pane" role="tabpanel" aria-labelledby="tab-sources" hidden></div>
-  </aside>
-
-  <dialog id="avatar-dialog" class="avatar-dialog" aria-labelledby="avatar-title">
-    <form id="avatar-form" method="dialog">
-      <h2 id="avatar-title">Choose your avatar</h2>
-      <div id="avatar-grid" class="avatar-grid" role="radiogroup" aria-label="Avatars"></div>
-      <label for="avatar-name" class="field-label">Name</label>
-      <input id="avatar-name" type="text" maxlength="24" autocomplete="off">
-      <div class="dialog-actions">
-        <button id="avatar-cancel" type="button" class="secondary">Cancel</button>
-        <button type="submit">Save</button>
-      </div>
-    </form>
-  </dialog>
-
-  <script src="js/panel.js"></script>
-  <script src="js/app.js"></script>
+  <div id="root"></div>
+  <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>

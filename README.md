@@ -1,6 +1,6 @@
 # Daily Briefing Hub
 
-A personal page with a live clock, today's date and the local weather, plus a password gate. Once signed in, I click Ask and it pulls today's tasks, events and email from Todoist, Trello, Canvas, my calendars and Gmail into one organized briefing. Static page plus Vercel Node functions. Nothing is stored.
+Muse: a personal daily brief behind a password gate. Once signed in, it pulls today's tasks, events and email from Todoist, Trello, Canvas, my calendars and Gmail and lays them out as one report: a focus task, the day's events, small checkable tasks, an inbox summary, the weather and an evening reflection question. A React + TypeScript front end (Vite, Tailwind CSS v4) plus Vercel Node functions. Nothing is stored on the server.
 
 Live: https://ishan-briefing-hub.vercel.app
 
@@ -18,6 +18,8 @@ Needs Node 22 or newer.
     cp .env.example .env
     # fill in the values below
     vercel dev
+
+`npm run build` typechecks and builds the front end into `dist/`.
 
 `vercel dev` reads `.env`. It is gitignored; only `.env.example` is committed.
 
@@ -45,6 +47,14 @@ Gmail is optional too. The hub reads every inbox tab (Primary, Promotions, Socia
 
 Weather comes from Open-Meteo (free, no key). The browser asks once for your location; if you decline, it shows Wellesley, MA. Place names come from BigDataCloud's free reverse geocoder. Both calls run in the browser, not on the server.
 
-## Side panel
+## Interface
 
-The button at the top right opens a panel with your avatar and name, the questions you asked recently, and the status of each source. Pin it to keep it docked on wide screens. Click the pencil to pick one of 12 pixel avatars (cut from a sprite sheet into `img/avatars/`) and set a name. The panel remembers its state in this browser only (localStorage); it never stores the hub password or any email content.
+The front end lives in `src/App.tsx` and `src/index.css`. It has no component or icon libraries: icons are inline SVG and fonts are Manrope, DM Sans and Playfair Display from Google Fonts.
+
+- **Three designs**, switched from the top bar: Focus (warm neutral, violet), Editorial (cream, red-orange, serif, sharp corners) and Night (charcoal, lavender). Each is a set of CSS variables on `html[data-theme]`.
+- **Audio brief**: the play button reads the brief aloud with the browser's built-in speech synthesis.
+- **Your focus** is the first overdue task, otherwise the earliest timed task. **Today's rhythm** lists calendar events; **Small wins** lists the other tasks, which you can tick off.
+- **Your muse**: pick one of 12 pixel avatars (in `public/avatars/`). Each one reads the same day differently, for example Scarlet points at emails that need a reply and Grub at overdue work.
+- Bookmarked items show under **Saved for today**.
+
+Theme, name, muse, ticks and saved items stay in this browser only (localStorage), and ticks and saves reset each day. The password is kept in sessionStorage for the tab. No email content is stored.

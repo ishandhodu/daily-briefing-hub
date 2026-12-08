@@ -1,0 +1,1069 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+
+/* ============================================================
+   Types: the shapes /api/briefing returns
+   ============================================================ */
+
+type Theme = 'focus' | 'editorial' | 'night';
+type Group = 'morning' | 'afternoon' | 'evening' | 'anytime';
+type Kind = 'event' | 'task' | 'assignment';
+
+interface Entry {
+  title: string;
+  group: Group;
+  time: string | null;
+  sources: string[];
+  flag: string | null;
+  overdue: boolean;
+  kind?: Kind;
+}
+interface MailLine { from: string; subject: string; time: string | null; unread: boolean }
+interface MailSection { key: string; title: string; folded: boolean; emails: MailLine[] }
+interface Source { name: string; configured: boolean; ok: boolean; error?: string | null }
+interface Brief {
+  status: 'ok' | 'empty' | 'offtopic' | 'model_error';
+  note?: string;
+  message?: string;
+  entries?: Entry[];
+  email?: { summary: string; sections: MailSection[] } | null;
+  sources: Source[];
+}
+type BriefState =
+  | { phase: 'loading' }
+  | { phase: 'ready'; data: Brief; at: number }
+  | { phase: 'error'; message: string };
+
+interface Weather { place: string; temp: number; high: number; low: number; code: number }
+
+/* ============================================================
+   Constants
+   ============================================================ */
+
+const QUESTION = 'What do I have to do today?';
+const KEY = {
+  password: 'hubPassword',
+  theme: 'museTheme',
+  profile: 'museProfile',
+  done: 'museDone:',
+  saved: 'museSaved:',
+};
+
+const THEMES: { id: Theme; label: string; note: string }[] = [
+  { id: 'focus', label: 'Focus', note: 'Warm neutral, violet' },
+  { id: 'editorial', label: 'Editorial', note: 'Cream paper, serif' },
+  { id: 'night', label: 'Night', note: 'Charcoal, lavender' },
+];
+
+const MUSES = [
+  { id: 'ward', name: 'Sir Ward', role: 'Guardian' },
+  { id: 'scarlet', name: 'Scarlet', role: 'Messenger' },
+  { id: 'shade', name: 'Shade', role: 'Strategist' },
+  { id: 'sunny', name: 'Sunny', role: 'Optimist' },
+  { id: 'grub', name: 'Grub', role: 'Fixer' },
+  { id: 'bones', name: 'Bones', role: 'Minimalist' },
+  { id: 'brute', name: 'Brute', role: 'Driver' },
+  { id: 'count', name: 'Count', role: 'Night owl' },
+  { id: 'ogle', name: 'Ogle', role: 'Watcher' },
+  { id: 'blip', name: 'Blip', role: 'Pacer' },
+  { id: 'wisp', name: 'Wisp', role: 'Quiet mind' },
+  { id: 'grok', name: 'Grok', role: 'Planner' },
+] as const;
+type MuseId = (typeof MUSES)[number]['id'];
+
+const REFLECTIONS = [
+  'What would make today feel finished, even if the list is not?',
+  'Which hour today belonged most to you?',
+  'What did you put off, and what was it protecting you from?',
+  'Who made your day easier, and did they know it?',
+  'What is one thing you would do the same way again?',
+  'Where did your attention go when no one was asking for it?',
+  'What is the smallest thing that went better than expected?',
+];
+
+const WEATHER_TEXT: Record<number, string> = {
+  0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Cloudy', 45: 'Fog', 48: 'Fog',
+  51: 'Drizzle', 53: 'Drizzle', 55: 'Drizzle', 56: 'Freezing drizzle', 57: 'Freezing drizzle',
+  61: 'Light rain', 63: 'Rain', 65: 'Heavy rain', 66: 'Freezing rain', 67: 'Freezing rain',
+  71: 'Light snow', 73: 'Snow', 75: 'Heavy snow', 77: 'Snow grains',
+  80: 'Showers', 81: 'Showers', 82: 'Heavy showers', 85: 'Snow showers', 86: 'Snow showers',
+  95: 'Thunderstorm', 96: 'Thunderstorm', 99: 'Thunderstorm',
+};
+
+// Babson College, used until (or unless) the browser shares a location.
+const HOME = { lat: 42.2968, lon: -71.2662, place: 'Wellesley, MA' };
+
+/* ============================================================
+   Small helpers and hooks
+   ============================================================ */
+
+function readStore<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw === null ? fallback : (JSON.parse(raw) as T);
+  } catch {
+    return fallback;
+  }
+}
+
+function usePersistent<T>(key: string, initial: T) {
+  const [value, setValue] = useState<T>(() => readStore(key, initial));
+  useEffect(() => {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ }
+  }, [key, value]);
+  return [value, setValue] as const;
+}
+
+function useNow(everyMs: number) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), everyMs);
+    return () => clearInterval(id);
+  }, [everyMs]);
+  return now;
+}
+
+const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+const partOfDay = (h: number) => (h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening');
+const entryKey = (e: Entry) => `${e.title}|${e.sources.join(',')}`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const sourceName = (s: string) => (s === 'Google (personal)' ? 'Google Calendar' : s);
+const sourceList = (a: string[]) => a.map(sourceName).join(' and ');
+const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
+
+function useWeather(): Weather | null | 'error' {
+  const [weather, setWeather] = useState<Weather | null | 'error'>(null);
+  useEffect(() => {
+    let alive = true;
+    let spot = HOME;
+    const load = (lat: number, lon: number, place: string) => {
+      spot = { lat, lon, place };
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}`
+        + '&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min'
+        + '&temperature_unit=fahrenheit&timezone=auto&forecast_days=1';
+      fetch(url)
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error('weather'))))
+        .then((w) => {
+          if (!alive) return;
+          setWeather({
+            place,
+            temp: Math.round(w.current.temperature_2m),
+            code: w.current.weather_code,
+            high: Math.round(w.daily.temperature_2m_max[0]),
+            low: Math.round(w.daily.temperature_2m_min[0]),
+          });
+        })
+        .catch(() => { if (alive) setWeather((prev) => (prev && prev !== 'error' ? prev : 'error')); });
+    };
+    load(HOME.lat, HOME.lon, HOME.place);
+    navigator.geolocation?.getCurrentPosition((pos) => {
+      const { latitude: lat, longitude: lon } = pos.coords;
+      fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=en&latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}`)
+        .then((r) => (r.ok ? r.json() : {}))
+        .catch(() => ({}))
+        .then((g: { city?: string; locality?: string; principalSubdivisionCode?: string; countryName?: string }) => {
+          const city = g.city || g.locality || '';
+          const region = (g.principalSubdivisionCode || '').split('-')[1] || g.countryName || '';
+          load(lat, lon, city ? `${city}${region ? `, ${region}` : ''}` : 'Current location');
+        });
+    }, () => { /* declined: keep Wellesley */ }, { timeout: 10000, maximumAge: 30 * 60 * 1000 });
+    const id = setInterval(() => { if (!document.hidden) load(spot.lat, spot.lon, spot.place); }, 30 * 60 * 1000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+  return weather;
+}
+
+/* ============================================================
+   Icons: one outline set, drawn on a 24px grid
+   ============================================================ */
+
+const PATHS = {
+  brief: 'M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20V3.5ZM14 3.5V8h4M10 12h5M10 15.5h5',
+  calendar: 'M4.5 6.5h15v13h-15zM4.5 10h15M8.5 4v4M15.5 4v4',
+  tasks: 'M4.5 4.5h15v15h-15zM8.5 12l2.5 2.5 4.5-5',
+  saved: 'M7 4h10v16l-5-3.5L7 20V4Z',
+  settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19 12l1.8-1-1.5-2.6-2 .4a6.9 6.9 0 0 0-1.6-.9L15.2 6h-3l-.5 1.9c-.6.2-1.1.5-1.6.9l-2-.4L6.6 11 8.4 12l-1.8 1 1.5 2.6 2-.4c.5.4 1 .7 1.6.9l.5 1.9h3l.5-1.9c.6-.2 1.1-.5 1.6-.9l2 .4 1.5-2.6L19 12Z',
+  share: 'M12 15V4M8 7.5 12 3.5l4 4M6 11v8.5h12V11',
+  more: 'M5.5 12h.01M12 12h.01M18.5 12h.01',
+  play: 'M8 5.5v13l10.5-6.5L8 5.5Z',
+  pause: 'M8 5.5v13M16 5.5v13',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
+  clock: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17ZM12 7.5V12l3 2',
+  flag: 'M5.5 20.5V4M5.5 4.5h11l-2 4 2 4h-11',
+  mail: 'M3.5 6h17v12h-17zM3.5 6.5l8.5 6.5 8.5-6.5',
+  sun: 'M12 16.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9ZM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4',
+  cloud: 'M7 18.5h10a4 4 0 0 0 .6-8A5.5 5.5 0 0 0 7 9a4.75 4.75 0 0 0 0 9.5Z',
+  rain: 'M7 15.5h10a4 4 0 0 0 .6-8A5.5 5.5 0 0 0 7 6a4.75 4.75 0 0 0 0 9.5ZM9 18.5l-1 2M13 18.5l-1 2M17 18.5l-1 2',
+  snow: 'M7 15.5h10a4 4 0 0 0 .6-8A5.5 5.5 0 0 0 7 6a4.75 4.75 0 0 0 0 9.5ZM9 19h.01M13 20.5h.01M17 19h.01',
+  refresh: 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4.5H15',
+  logout: 'M14.5 4.5h4.5v15h-4.5M10 8l-4 4 4 4M6 12h9.5',
+  close: 'M6 6l12 12M18 6 6 18',
+  alert: 'M12 4 2.8 19.5h18.4L12 4ZM12 10v4M12 16.8h.01',
+  dot: 'M12 12h.01',
+  link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+} as const;
+type IconName = keyof typeof PATHS;
+
+function Icon({ name, className = 'size-5', strokeWidth = 1.6 }: { name: IconName; className?: string; strokeWidth?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth={strokeWidth}
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={PATHS[name]} />
+    </svg>
+  );
+}
+
+function Logo() {
+  // A crescent "M" stroke: Muse's mark.
+  return (
+    <svg viewBox="0 0 32 32" className="size-8" aria-hidden="true">
+      <rect x="1" y="1" width="30" height="30" rx="9" className="fill-accent themed" />
+      <path d="M9 21.5V11l7 7.5 7-7.5v10.5" fill="none" stroke="var(--on-accent)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function weatherIcon(code: number): IconName {
+  if (code <= 1) return 'sun';
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return 'snow';
+  if (code >= 51) return 'rain';
+  return 'cloud';
+}
+
+/* ============================================================
+   Building blocks
+   ============================================================ */
+
+function Card({ children, className = '', as: Tag = 'section', ...rest }: { children: ReactNode; className?: string; as?: 'section' | 'div' | 'article' } & Record<string, unknown>) {
+  return (
+    <Tag className={cx('themed rounded-card border border-line bg-surface shadow-card', className)} {...rest}>
+      {children}
+    </Tag>
+  );
+}
+
+function SectionHead({ id, title, aside }: { id?: string; title: string; aside?: ReactNode }) {
+  return (
+    <div className="mb-4 flex items-baseline justify-between gap-4 border-b border-line pb-3 themed">
+      <h2 id={id} className="head text-[22px] leading-tight text-ink">{title}</h2>
+      {aside && <div className="font-ui text-sm text-muted">{aside}</div>}
+    </div>
+  );
+}
+
+function IconButton({ label, icon, onClick, active = false, className = '' }: { label: string; icon: IconName; onClick?: () => void; active?: boolean; className?: string }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} title={label} aria-pressed={active || undefined}
+      className={cx('themed grid size-9 place-items-center rounded-control text-muted hover:bg-surface-2 hover:text-ink', active && 'text-accent', className)}>
+      <Icon name={icon} className="size-[18px]" />
+    </button>
+  );
+}
+
+/* ============================================================
+   Sign in
+   ============================================================ */
+
+function SignIn({ onSignedIn, notice }: { onSignedIn: (pw: string) => void; notice: string }) {
+  const [pw, setPw] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(notice);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy || !pw) return;
+    setBusy(true);
+    setMsg('');
+    try {
+      const res = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) });
+      if (res.status === 200) onSignedIn(pw);
+      else if (res.status === 401) { setMsg('That password is not right. Try again.'); setPw(''); }
+      else setMsg('Something went wrong on the server. Try again.');
+    } catch {
+      setMsg("Couldn't reach Muse. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <main className="grid min-h-dvh place-items-center px-6">
+      <Card className="w-full max-w-sm p-8">
+        <Logo />
+        <h1 className="head mt-6 text-3xl text-ink">Muse</h1>
+        <p className="mt-2 text-muted">Your daily brief is private. Enter your password to open it.</p>
+        <form onSubmit={submit} className="mt-6 space-y-3">
+          <label htmlFor="pw" className="sr-only">Password</label>
+          <input id="pw" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)}
+            placeholder="Password" autoFocus
+            className="themed w-full rounded-control border border-line bg-bg px-4 py-3 font-ui text-ink placeholder:text-muted focus:border-accent focus:outline-none" />
+          <button type="submit" disabled={busy || !pw}
+            className="themed w-full rounded-control bg-accent px-4 py-3 font-ui font-semibold text-on-accent hover:opacity-90 disabled:opacity-50">
+            {busy ? 'Checking…' : 'Open my brief'}
+          </button>
+        </form>
+        <p role="alert" className="mt-3 min-h-6 font-ui text-sm text-warn">{msg}</p>
+      </Card>
+    </main>
+  );
+}
+
+/* ============================================================
+   Navigation rail and top bar
+   ============================================================ */
+
+type NavId = 'brief' | 'calendar' | 'tasks' | 'saved' | 'settings';
+const NAV: { id: NavId; label: string; icon: IconName; target?: string }[] = [
+  { id: 'brief', label: 'Daily brief', icon: 'brief', target: 'top' },
+  { id: 'calendar', label: 'Calendar', icon: 'calendar', target: 'rhythm' },
+  { id: 'tasks', label: 'Tasks', icon: 'tasks', target: 'wins' },
+  { id: 'saved', label: 'Saved', icon: 'saved', target: 'saved' },
+  { id: 'settings', label: 'Settings', icon: 'settings' },
+];
+
+function Rail({ active, onNav, museId }: { active: NavId; onNav: (id: NavId) => void; museId: MuseId }) {
+  return (
+    <nav aria-label="Main" className="themed fixed inset-x-0 bottom-0 z-30 flex h-16 items-center justify-around border-t border-line bg-surface md:inset-y-0 md:left-0 md:right-auto md:h-auto md:w-[76px] md:flex-col md:justify-start md:gap-2 md:border-r md:border-t-0 md:py-5">
+      <div className="hidden md:mb-6 md:block"><Logo /></div>
+      {NAV.map((n) => (
+        <button key={n.id} type="button" onClick={() => onNav(n.id)} aria-label={n.label} title={n.label}
+          aria-current={active === n.id ? 'page' : undefined}
+          className={cx('themed group relative grid size-11 place-items-center rounded-control',
+            active === n.id ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-surface-2 hover:text-ink')}>
+          <Icon name={n.icon} />
+          <span className="pointer-events-none absolute left-full ml-3 hidden whitespace-nowrap rounded-control bg-ink px-2 py-1 font-ui text-xs font-semibold text-bg opacity-0 transition-opacity group-hover:opacity-100 md:block">{n.label}</span>
+        </button>
+      ))}
+      <button type="button" onClick={() => onNav('settings')} aria-label="Your profile" title="Your profile"
+        className="themed grid size-11 place-items-center overflow-hidden rounded-full border border-line bg-surface-2 hover:border-accent md:mt-auto">
+        <img src={`/avatars/${museId}.png`} alt="" className="pixel size-7 object-contain" />
+      </button>
+    </nav>
+  );
+}
+
+function ThemeSwitcher({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => void }) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const onKey = (e: React.KeyboardEvent, i: number) => {
+    const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const n = (i + d + THEMES.length) % THEMES.length;
+    setTheme(THEMES[n].id);
+    refs.current[n]?.focus();
+  };
+  return (
+    <div role="radiogroup" aria-label="Design" className="themed flex rounded-control border border-line bg-bg p-0.5">
+      {THEMES.map((t, i) => (
+        <button key={t.id} ref={(el) => { refs.current[i] = el; }} type="button" role="radio" aria-checked={theme === t.id}
+          tabIndex={theme === t.id ? 0 : -1} onClick={() => setTheme(t.id)} onKeyDown={(e) => onKey(e, i)} title={t.note}
+          className={cx('themed rounded-[calc(var(--radius-control)-2px)] px-2.5 py-1.5 font-ui text-[13px] font-semibold sm:px-3',
+            theme === t.id ? 'bg-surface text-ink shadow-card' : 'text-muted hover:text-ink')}>
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Menu({ items }: { items: { label: string; icon: IconName; onSelect: () => void }[] }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  return (
+    <div ref={box} className="relative">
+      <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label="More options" title="More options"
+        onClick={() => setOpen((o) => !o)}
+        className="themed grid size-9 place-items-center rounded-control text-muted hover:bg-surface-2 hover:text-ink">
+        <Icon name="more" strokeWidth={2.6} />
+      </button>
+      {open && (
+        <div role="menu" className="themed absolute right-0 top-11 z-40 w-48 rounded-card border border-line bg-surface p-1.5 shadow-card">
+          {items.map((it) => (
+            <button key={it.label} role="menuitem" type="button" onClick={() => { setOpen(false); it.onSelect(); }}
+              className="themed flex w-full items-center gap-3 rounded-control px-3 py-2 text-left font-ui text-sm font-semibold text-ink hover:bg-surface-2">
+              <Icon name={it.icon} className="size-4 text-muted" />{it.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TopBar({ now, theme, setTheme, menu }: { now: Date; theme: Theme; setTheme: (t: Theme) => void; menu: { label: string; icon: IconName; onSelect: () => void }[] }) {
+  const [shared, setShared] = useState<'idle' | 'copied' | 'failed'>('idle');
+  useEffect(() => {
+    if (shared === 'idle') return;
+    const id = setTimeout(() => setShared('idle'), 2000);
+    return () => clearTimeout(id);
+  }, [shared]);
+  const share = () => {
+    navigator.clipboard?.writeText(window.location.origin)
+      .then(() => setShared('copied'), () => setShared('failed'))
+      ?? setShared('failed');
+  };
+  return (
+    <header className="themed sticky top-0 z-20 border-b border-line bg-bg/90 backdrop-blur-sm">
+      <div className="mx-auto flex h-16 max-w-[1240px] items-center gap-3 px-5 sm:px-8">
+        <p className="mr-auto font-ui text-sm font-semibold text-ink">
+          <span className="sm:hidden">{now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+          <span className="hidden sm:inline">{now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</span>
+        </p>
+        <ThemeSwitcher theme={theme} setTheme={setTheme} />
+        <button type="button" onClick={share} aria-live="polite"
+          className={cx('themed hidden items-center gap-2 rounded-control border px-3 py-2 font-ui text-[13px] font-semibold sm:flex',
+            shared === 'copied' ? 'border-accent text-accent' : 'border-line text-ink hover:bg-surface-2')}>
+          <Icon name={shared === 'copied' ? 'check' : 'share'} className="size-4" />
+          {shared === 'copied' ? 'Link copied' : shared === 'failed' ? 'Copy failed' : 'Share'}
+        </button>
+        <Menu items={[{ label: shared === 'copied' ? 'Link copied' : 'Copy link', icon: 'link', onSelect: share }, ...menu]} />
+      </div>
+    </header>
+  );
+}
+
+/* ============================================================
+   Daily report pieces
+   ============================================================ */
+
+function AudioBrief({ script, minutes }: { script: string; minutes: number }) {
+  const supported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const [state, setState] = useState<'idle' | 'playing' | 'paused'>('idle');
+  const [progress, setProgress] = useState(0);
+  const utter = useRef<SpeechSynthesisUtterance | null>(null);
+
+  // A new brief means a new script: stop whatever was being read.
+  useEffect(() => {
+    if (!supported) return;
+    window.speechSynthesis.cancel();
+    setState('idle');
+    setProgress(0);
+    return () => window.speechSynthesis.cancel();
+  }, [script, supported]);
+
+  const toggle = () => {
+    if (!supported) return;
+    const synth = window.speechSynthesis;
+    if (state === 'playing') { synth.pause(); setState('paused'); return; }
+    if (state === 'paused') { synth.resume(); setState('playing'); return; }
+    synth.cancel();
+    const u = new SpeechSynthesisUtterance(script);
+    u.rate = 1.02;
+    u.onboundary = (e) => setProgress(Math.min(1, e.charIndex / script.length));
+    u.onend = () => { setState('idle'); setProgress(0); };
+    u.onerror = () => { setState('idle'); setProgress(0); };
+    utter.current = u;
+    synth.speak(u);
+    setState('playing');
+  };
+
+  const bars = useMemo(() => Array.from({ length: 36 }, (_, i) => {
+    const h = 0.25 + 0.75 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.45));
+    return { h: h.toFixed(2), d: `${((i * 73) % 100) / 100 - 1}s` };
+  }), []);
+  const playing = state === 'playing';
+
+  return (
+    <Card className="flex items-center gap-5 p-5 sm:p-6">
+      <button type="button" onClick={toggle} disabled={!supported}
+        aria-label={playing ? 'Pause audio brief' : state === 'paused' ? 'Resume audio brief' : 'Play audio brief'}
+        className="themed grid size-14 shrink-0 place-items-center rounded-full bg-accent text-on-accent hover:scale-[1.04] disabled:opacity-40">
+        <Icon name={playing ? 'pause' : 'play'} className={cx('size-6', !playing && 'translate-x-[1px]')} strokeWidth={playing ? 2.4 : 1.8} />
+      </button>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-3">
+          <p className="font-ui text-[15px] font-bold text-ink">Listen to today's brief</p>
+          <p className="shrink-0 font-ui text-xs font-semibold text-muted">
+            {!supported ? 'Not available' : playing ? 'Playing' : state === 'paused' ? 'Paused' : `About ${minutes} min`}
+          </p>
+        </div>
+        <div className={cx('wave mt-3 flex h-9 items-center justify-between', playing && 'playing')} aria-hidden="true">
+          {bars.map((b, i) => (
+            <span key={i} className={cx('wave-bar h-full w-[3px] rounded-[2px]', i / bars.length <= progress && state !== 'idle' ? 'bg-accent' : 'bg-line')}
+              style={{ '--h': b.h, '--d': b.d } as React.CSSProperties} />
+          ))}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function SaveToggle({ saved, onToggle, title }: { saved: boolean; onToggle: () => void; title: string }) {
+  return (
+    <button type="button" onClick={onToggle} aria-pressed={saved} aria-label={saved ? `Remove ${title} from saved` : `Save ${title}`}
+      title={saved ? 'Saved' : 'Save'}
+      className={cx('themed grid size-8 shrink-0 place-items-center rounded-control hover:bg-surface-2', saved ? 'text-accent' : 'text-muted opacity-60 hover:opacity-100')}>
+      <svg viewBox="0 0 24 24" className="size-4" fill={saved ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={1.6} strokeLinejoin="round" aria-hidden="true">
+        <path d={PATHS.saved} />
+      </svg>
+    </button>
+  );
+}
+
+function FocusCard({ entry, saved, onSave }: { entry: Entry | null; saved: boolean; onSave: () => void }) {
+  if (!entry) {
+    return (
+      <Card className="p-7">
+        <p className="head text-2xl text-ink">A clear day.</p>
+        <p className="mt-2 text-muted">Nothing is due. Pick one thing you have been meaning to start.</p>
+      </Card>
+    );
+  }
+  return (
+    <Card as="article" className="relative overflow-hidden p-7 sm:p-8">
+      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-accent themed" />
+      <div className="flex items-start justify-between gap-4">
+        <p className={cx('font-ui text-xs font-bold', entry.overdue ? 'text-warn' : 'text-accent')}>
+          {entry.overdue ? 'Overdue, finish this first' : entry.time ? `Due ${entry.time}` : 'Due today'}
+        </p>
+        <SaveToggle saved={saved} onToggle={onSave} title={entry.title} />
+      </div>
+      <h3 className="head mt-2 text-[clamp(26px,4vw,36px)] leading-[1.1] text-ink">{entry.title}</h3>
+      <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 font-ui text-sm text-muted">
+        <span className="flex items-center gap-1.5"><Icon name="clock" className="size-4" />{entry.time ?? 'Anytime today'}</span>
+        <span className="flex items-center gap-1.5"><Icon name="dot" className="size-4" strokeWidth={6} />{sourceList(entry.sources)}</span>
+      </div>
+      {entry.flag && <p className="mt-4 flex gap-2 text-[15px] text-ink"><Icon name="flag" className="mt-0.5 size-4 shrink-0 text-accent" />{entry.flag}</p>}
+    </Card>
+  );
+}
+
+function Rhythm({ events, savedKeys, toggleSave }: { events: Entry[]; savedKeys: string[]; toggleSave: (e: Entry) => void }) {
+  const [all, setAll] = useState(false);
+  if (!events.length) return <p className="text-muted">No meetings or events on your calendar today.</p>;
+  const shown = all ? events : events.slice(0, 4);
+  return (
+    <>
+      <ol className="relative">
+        {shown.map((e, i) => (
+          <li key={entryKey(e) + i} className="group grid grid-cols-[76px_1fr_auto] items-start gap-4 border-b border-line py-4 last:border-b-0 themed sm:grid-cols-[96px_1fr_auto]">
+            <p className="font-ui text-sm font-bold tabular-nums text-ink">{e.time ?? 'All day'}</p>
+            <div className="min-w-0">
+              <p className="font-medium text-ink">{e.title}</p>
+              <p className="mt-0.5 font-ui text-xs font-semibold text-muted">{sourceList(e.sources)}</p>
+              {e.flag && <p className="mt-2 flex gap-2 text-sm text-ink"><Icon name="flag" className="mt-0.5 size-4 shrink-0 text-accent" />{e.flag}</p>}
+            </div>
+            <SaveToggle saved={savedKeys.includes(entryKey(e))} onToggle={() => toggleSave(e)} title={e.title} />
+          </li>
+        ))}
+      </ol>
+      {events.length > 4 && (
+        <button type="button" onClick={() => setAll((a) => !a)} className="mt-3 font-ui text-sm font-semibold text-accent hover:underline">
+          {all ? 'Show fewer' : `Show ${plural(events.length - 4, 'more event')}`}
+        </button>
+      )}
+    </>
+  );
+}
+
+function SmallWins({ tasks, done, toggleDone, savedKeys, toggleSave }: {
+  tasks: Entry[]; done: string[]; toggleDone: (e: Entry) => void; savedKeys: string[]; toggleSave: (e: Entry) => void;
+}) {
+  if (!tasks.length) return <p className="text-muted">No other tasks today. The focus is the whole list.</p>;
+  return (
+    <ul className="space-y-1">
+      {tasks.map((t, i) => {
+        const k = entryKey(t);
+        const isDone = done.includes(k);
+        return (
+          <li key={k + i} className="flex items-center gap-2">
+            <label className="themed flex min-w-0 flex-1 cursor-pointer items-center gap-4 rounded-control px-2 py-2.5 hover:bg-surface-2">
+              <input type="checkbox" checked={isDone} onChange={() => toggleDone(t)} className="peer sr-only" />
+              <span aria-hidden="true" className={cx('themed grid size-[22px] shrink-0 place-items-center rounded-[6px] border-[1.5px] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent',
+                isDone ? 'border-accent bg-accent text-on-accent' : 'border-muted/60 text-transparent')}>
+                <Icon name="check" className="size-3.5" strokeWidth={2.6} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className={cx('strike text-ink', isDone && 'done')}>{t.title}</span>
+                <span className="mt-0.5 block font-ui text-xs font-semibold text-muted">
+                  {t.overdue ? <span className="text-warn">Overdue</span> : t.time ?? 'Anytime'} · {sourceList(t.sources)}
+                </span>
+              </span>
+            </label>
+            <SaveToggle saved={savedKeys.includes(k)} onToggle={() => toggleSave(t)} title={t.title} />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function WeatherCard({ weather }: { weather: Weather | null | 'error' }) {
+  if (weather === 'error') return <Card className="p-6"><p className="text-muted">Weather is unavailable right now.</p></Card>;
+  if (!weather) return <Card className="p-6"><div className="skeleton h-5 w-2/3" /><div className="skeleton mt-3 h-4 w-1/2" /></Card>;
+  const text = WEATHER_TEXT[weather.code] ?? 'Mixed skies';
+  const advice = weather.code >= 51 && weather.code < 70 || weather.code >= 80 && weather.code < 85
+    ? 'Bring an umbrella if you head out.'
+    : [71, 73, 75, 77, 85, 86].includes(weather.code) ? 'Leave a little early; roads may be slow.'
+    : weather.low <= 35 ? 'Cold later on. Take a warm layer.'
+    : weather.high >= 85 ? 'A hot one. Keep water close.'
+    : 'Comfortable for getting outside between things.';
+  return (
+    <Card className="flex items-center gap-5 p-6">
+      <div className="grid size-12 shrink-0 place-items-center rounded-full bg-accent-soft text-accent themed">
+        <Icon name={weatherIcon(weather.code)} className="size-6" />
+      </div>
+      <div className="min-w-0">
+        <p className="font-ui text-[15px] font-bold text-ink">{weather.temp}° and {text.toLowerCase()} in {weather.place}</p>
+        <p className="mt-0.5 text-sm text-muted">High {weather.high}°, low {weather.low}°. {advice}</p>
+      </div>
+    </Card>
+  );
+}
+
+/* ============================================================
+   Muses: each avatar reads the same day through a different lens
+   ============================================================ */
+
+interface DayContext {
+  focus: Entry | null;
+  events: Entry[];
+  tasks: Entry[];
+  doneCount: number;
+  email: Brief['email'];
+  sources: Source[];
+  weather: Weather | null | 'error';
+}
+
+function museGuidance(id: MuseId, c: DayContext): { lead: string; body: string } {
+  const reply = c.email?.sections.find((s) => s.key === 'reply')?.emails ?? [];
+  const overdue = [c.focus, ...c.tasks].filter((e): e is Entry => !!e && e.overdue);
+  const firstEvent = c.events.find((e) => e.time);
+  const evening = c.events.filter((e) => e.group === 'evening');
+  const busiest = (['morning', 'afternoon', 'evening'] as Group[])
+    .map((g) => ({ g, n: c.events.filter((e) => e.group === g).length + c.tasks.filter((e) => e.group === g).length }))
+    .sort((a, b) => b.n - a.n)[0];
+  const broken = c.sources.filter((s) => s.configured && !s.ok);
+  const left = c.tasks.length - c.doneCount;
+  switch (id) {
+    case 'ward':
+      return c.focus
+        ? { lead: `Guard the time for ${c.focus.title}.`, body: firstEvent ? `Block the stretch before ${firstEvent.time} and keep messages closed until it is done.` : 'Nothing on the calendar competes with it, so start it before anything else.' }
+        : { lead: 'Nothing urgent to guard.', body: 'Use the open time for the thing you keep postponing.' };
+    case 'scarlet':
+      return reply.length
+        ? { lead: `${plural(reply.length, 'email')} wait on you.`, body: `Start with ${reply[0].from}: "${reply[0].subject}". Short replies now save long ones later.` }
+        : { lead: 'Your inbox can wait.', body: c.email?.summary || 'No email needs an answer from you today.' };
+    case 'shade':
+      return firstEvent
+        ? { lead: `Your day turns on ${firstEvent.time}.`, body: `Everything before ${firstEvent.title} is your deep-work window. Sequence the hard thing first.` }
+        : { lead: 'No fixed points today.', body: 'Set your own: pick a start time for the focus and protect it like a meeting.' };
+    case 'sunny':
+      return c.tasks.length
+        ? { lead: c.doneCount ? `${plural(c.doneCount, 'win')} already.` : 'Every win counts.', body: left > 0 ? `${plural(left, 'small task')} left. Clear one in the next ten minutes and the rest feel lighter.` : 'Every small task is done. That is a good day.' }
+        : { lead: 'A light list today.', body: 'Spend the spare energy on the focus and call it a win.' };
+    case 'grub':
+      return overdue.length
+        ? { lead: `${plural(overdue.length, 'thing')} slipped.`, body: `Fix "${overdue[0].title}" first. Overdue work gets heavier every hour it waits.` }
+        : { lead: 'Nothing is broken.', body: 'No overdue tasks. Keep it that way by finishing today\'s before tonight.' };
+    case 'bones':
+      return { lead: 'If you do one thing:', body: c.focus ? `${c.focus.title}. The rest is optional.` : 'Rest properly. That counts.' };
+    case 'brute':
+      return busiest && busiest.n > 1
+        ? { lead: `Your ${busiest.g} is the push.`, body: `${plural(busiest.n, 'item')} land then. Eat before it starts and do not schedule anything new into it.` }
+        : { lead: 'The day is evenly spread.', body: 'Keep a steady pace and finish strong before evening.' };
+    case 'count':
+      return evening.length
+        ? { lead: 'Your evening is spoken for.', body: `${evening[0].title}${evening[0].time ? ` at ${evening[0].time}` : ''}. Finish work early enough to arrive rested.` }
+        : { lead: 'Your evening is free.', body: 'Decide now when work ends, so it actually does.' };
+    case 'ogle':
+      return broken.length
+        ? { lead: `${plural(broken.length, 'source')} went quiet.`, body: `${broken.map((s) => s.name).join(' and ')} could not be reached, so check them directly today.` }
+        : { lead: 'All sources are in view.', body: `Muse read ${plural(c.sources.filter((s) => s.configured).length, 'source')} for this brief. Nothing is hidden.` };
+    case 'blip':
+      return { lead: 'Pace, not panic.', body: `${plural(c.events.length, 'event')} and ${plural(c.tasks.length + (c.focus ? 1 : 0), 'task')} fit in a normal day. Take a real break between them.` };
+    case 'wisp':
+      return { lead: 'Leave room to think.', body: 'Keep fifteen quiet minutes before the day ends. Answer the reflection below with a single honest line.' };
+    case 'grok': {
+      const wx = c.weather && c.weather !== 'error' ? ` ${c.weather.temp}° outside.` : '';
+      return { lead: 'Today at a glance.', body: `${plural(c.events.length, 'event')}, ${plural(c.tasks.length + (c.focus ? 1 : 0), 'task')}, ${plural(reply.length, 'reply', 'replies')} owed.${wx}` };
+    }
+  }
+}
+
+function MusePanel({ museId, setMuse, ctx }: { museId: MuseId; setMuse: (id: MuseId) => void; ctx: DayContext | null }) {
+  const muse = MUSES.find((m) => m.id === museId) ?? MUSES[0];
+  const guide = ctx ? museGuidance(muse.id, ctx) : null;
+  return (
+    <Card className="p-6">
+      <div className="flex items-center gap-4">
+        <div className="themed grid size-16 shrink-0 place-items-center rounded-full border border-line bg-accent-soft">
+          <img src={`/avatars/${muse.id}.png`} alt="" className="pixel size-11 object-contain" />
+        </div>
+        <div>
+          <p className="font-ui text-xs font-bold text-accent">Your muse</p>
+          <p className="head text-xl text-ink">{muse.name}</p>
+          <p className="font-ui text-xs font-semibold text-muted">{muse.role}</p>
+        </div>
+      </div>
+      <div aria-live="polite" className="mt-5 min-h-[92px] border-l-2 border-accent pl-4 themed">
+        {guide ? (
+          <>
+            <p className="font-serif text-lg italic leading-snug text-ink">{guide.lead}</p>
+            <p className="mt-1.5 text-[15px] text-muted">{guide.body}</p>
+          </>
+        ) : (
+          <><div className="skeleton h-5 w-3/4" /><div className="skeleton mt-3 h-4 w-full" /></>
+        )}
+      </div>
+      <div role="radiogroup" aria-label="Choose a muse" className="mt-6 grid grid-cols-6 gap-1.5">
+        {MUSES.map((m) => (
+          <button key={m.id} type="button" role="radio" aria-checked={m.id === museId} onClick={() => setMuse(m.id)}
+            title={`${m.name}, ${m.role}`} aria-label={`${m.name}, ${m.role}`}
+            className={cx('themed grid aspect-square place-items-center rounded-control border',
+              m.id === museId ? 'border-accent bg-accent-soft' : 'border-transparent hover:border-line hover:bg-surface-2')}>
+            <img src={`/avatars/${m.id}.png`} alt="" className="pixel size-7 object-contain" />
+          </button>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+function InboxCard({ email }: { email: Brief['email'] }) {
+  if (!email || !email.sections.length) {
+    return (
+      <Card className="p-6">
+        <p className="flex items-center gap-2 font-ui text-sm font-bold text-ink"><Icon name="mail" className="size-4 text-accent" />Inbox</p>
+        <p className="mt-2 text-sm text-muted">No new email in the last day.</p>
+      </Card>
+    );
+  }
+  const reply = email.sections.find((s) => s.key === 'reply');
+  const counts = email.sections.filter((s) => s.key !== 'reply');
+  return (
+    <Card className="p-6">
+      <p className="flex items-center gap-2 font-ui text-sm font-bold text-ink"><Icon name="mail" className="size-4 text-accent" />Inbox, last 24 hours</p>
+      {email.summary && <p className="mt-3 text-[15px] leading-relaxed text-ink">{email.summary}</p>}
+      {reply && (
+        <div className="mt-4">
+          <p className="font-ui text-xs font-bold text-accent">Needs a reply</p>
+          <ul className="mt-1">
+            {reply.emails.map((m, i) => (
+              <li key={i} className="border-b border-line py-2.5 last:border-b-0 themed">
+                <p className="flex justify-between gap-3 font-ui text-sm font-bold text-ink"><span className="truncate">{m.from}</span><span className="shrink-0 font-semibold text-muted">{m.time}</span></p>
+                <p className="truncate text-sm text-muted">{m.subject}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!!counts.length && (
+        <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-line pt-3 font-ui text-xs font-semibold text-muted themed">
+          {counts.map((s) => <span key={s.key}>{s.title} {s.emails.length}</span>)}
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function SourcesCard({ sources }: { sources: Source[] }) {
+  const shown = sources.filter((s) => !(s.name === 'Google (business)' && !s.configured));
+  return (
+    <Card className="p-6">
+      <p className="font-ui text-sm font-bold text-ink">Sources</p>
+      <ul className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
+        {shown.map((s) => (
+          <li key={s.name} className="flex items-center gap-2 font-ui text-[13px] font-semibold text-ink" title={!s.configured ? 'Not set up' : s.ok ? 'Connected' : "Couldn't reach"}>
+            <span aria-hidden="true" className={cx('size-2 shrink-0 rounded-full', !s.configured ? 'border border-muted' : s.ok ? 'bg-good' : 'bg-warn')} />
+            <span className="truncate">{sourceName(s.name)}</span>
+            <span className="sr-only">{!s.configured ? 'not set up' : s.ok ? 'connected' : 'could not be reached'}</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function SavedCard({ items, remove }: { items: { key: string; title: string; time: string | null }[]; remove: (key: string) => void }) {
+  return (
+    <Card className="p-6">
+      <h2 id="saved" className="flex scroll-mt-24 items-center gap-2 font-ui text-sm font-bold text-ink"><Icon name="saved" className="size-4 text-accent" />Saved for today</h2>
+      {items.length ? (
+        <ul className="mt-2">
+          {items.map((s) => (
+            <li key={s.key} className="flex items-center justify-between gap-3 border-b border-line py-2 last:border-b-0 themed">
+              <span className="min-w-0"><span className="block truncate text-sm text-ink">{s.title}</span>{s.time && <span className="font-ui text-xs font-semibold text-muted">{s.time}</span>}</span>
+              <button type="button" onClick={() => remove(s.key)} aria-label={`Remove ${s.title}`} className="grid size-7 place-items-center rounded-control text-muted hover:bg-surface-2 hover:text-ink">
+                <Icon name="close" className="size-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-2 text-sm text-muted">Use the bookmark on any item to keep it here for the day.</p>
+      )}
+    </Card>
+  );
+}
+
+/* ============================================================
+   Settings dialog
+   ============================================================ */
+
+function Settings({ open, onClose, name, setName, museId, setMuse, theme, setTheme }: {
+  open: boolean; onClose: () => void; name: string; setName: (n: string) => void;
+  museId: MuseId; setMuse: (m: MuseId) => void; theme: Theme; setTheme: (t: Theme) => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [draft, setDraft] = useState(name);
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) { setDraft(name); d.showModal(); }
+    if (!open && d.open) d.close();
+  }, [open, name]);
+  return (
+    <dialog ref={ref} onClose={onClose} aria-labelledby="settings-title"
+      className="themed m-auto w-[min(480px,calc(100vw-32px))] rounded-card border border-line bg-surface p-0 text-ink shadow-card backdrop:bg-black/40">
+      <form method="dialog" onSubmit={() => setName(draft.trim().slice(0, 24) || 'Ishan')} className="p-7">
+        <div className="flex items-center justify-between">
+          <h2 id="settings-title" className="head text-2xl">Settings</h2>
+          <IconButton label="Close settings" icon="close" onClick={onClose} />
+        </div>
+        <label htmlFor="name" className="mt-5 block font-ui text-xs font-bold text-muted">Your name</label>
+        <input id="name" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={24}
+          className="themed mt-1.5 w-full rounded-control border border-line bg-bg px-4 py-2.5 font-ui text-ink focus:border-accent focus:outline-none" />
+        <p className="mt-5 font-ui text-xs font-bold text-muted">Design</p>
+        <div className="mt-1.5"><ThemeSwitcher theme={theme} setTheme={setTheme} /></div>
+        <p className="mt-5 font-ui text-xs font-bold text-muted">Muse</p>
+        <div role="radiogroup" aria-label="Muse" className="mt-1.5 grid grid-cols-4 gap-2 sm:grid-cols-6">
+          {MUSES.map((m) => (
+            <button key={m.id} type="button" role="radio" aria-checked={m.id === museId} onClick={() => setMuse(m.id)}
+              className={cx('themed flex flex-col items-center gap-1 rounded-control border p-2 font-ui text-[11px] font-semibold',
+                m.id === museId ? 'border-accent bg-accent-soft text-ink' : 'border-line text-muted hover:text-ink')}>
+              <img src={`/avatars/${m.id}.png`} alt="" className="pixel size-8 object-contain" />{m.name}
+            </button>
+          ))}
+        </div>
+        <div className="mt-7 flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="themed rounded-control px-4 py-2.5 font-ui text-sm font-semibold text-ink hover:bg-surface-2">Cancel</button>
+          <button type="submit" className="themed rounded-control bg-accent px-5 py-2.5 font-ui text-sm font-semibold text-on-accent hover:opacity-90">Save</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+/* ============================================================
+   The app
+   ============================================================ */
+
+export default function App() {
+  const [theme, setTheme] = usePersistent<Theme>(KEY.theme, 'focus');
+  const [profile, setProfile] = usePersistent<{ name: string; muse: MuseId }>(KEY.profile, { name: 'Ishan', muse: 'ward' });
+  const [password, setPassword] = useState<string | null>(() => sessionStorage.getItem(KEY.password));
+  const [notice, setNotice] = useState('');
+  const [brief, setBrief] = useState<BriefState>({ phase: 'loading' });
+  const [nav, setNav] = useState<NavId>('brief');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const now = useNow(30_000);
+  const weather = useWeather();
+  const today = dayKey(now);
+  const [doneMap, setDoneMap] = usePersistent<Record<string, string[]>>(KEY.done + 'v1', {});
+  const [savedMap, setSavedMap] = usePersistent<Record<string, { key: string; title: string; time: string | null }[]>>(KEY.saved + 'v1', {});
+  const done = doneMap[today] ?? [];
+  const saved = savedMap[today] ?? [];
+  const request = useRef(0);
+
+  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+
+  const signOut = useCallback((msg = '') => {
+    sessionStorage.removeItem(KEY.password);
+    request.current++;
+    window.speechSynthesis?.cancel();
+    setPassword(null);
+    setNotice(msg);
+  }, []);
+
+  const load = useCallback(async (pw: string) => {
+    const id = ++request.current;
+    setBrief({ phase: 'loading' });
+    try {
+      const res = await fetch('/api/briefing', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: pw, question: QUESTION }),
+      });
+      if (id !== request.current) return;
+      if (res.status === 401) { signOut('Your password changed. Sign in again.'); return; }
+      const data = await res.json().catch(() => ({}));
+      if (id !== request.current) return;
+      if (!res.ok) { setBrief({ phase: 'error', message: data.error || "Couldn't build today's brief." }); return; }
+      setBrief({ phase: 'ready', data: data as Brief, at: Date.now() });
+    } catch {
+      if (id === request.current) setBrief({ phase: 'error', message: "Couldn't reach Muse. Check your connection." });
+    }
+  }, [signOut]);
+
+  useEffect(() => { if (password) load(password); }, [password, load]);
+
+  // Keep only today's ticks and saves so old days do not pile up.
+  useEffect(() => {
+    setDoneMap((m) => (Object.keys(m).some((k) => k !== today) ? { [today]: m[today] ?? [] } : m));
+    setSavedMap((m) => (Object.keys(m).some((k) => k !== today) ? { [today]: m[today] ?? [] } : m));
+  }, [today, setDoneMap, setSavedMap]);
+
+  const data = brief.phase === 'ready' ? brief.data : null;
+  const plan = useMemo(() => {
+    const entries = data?.entries ?? [];
+    const events = entries.filter((e) => e.kind === 'event');
+    const tasks = entries.filter((e) => e.kind !== 'event');
+    const focus = tasks.find((e) => e.overdue) ?? tasks.find((e) => e.time) ?? tasks[0] ?? null;
+    return { focus, events, tasks: tasks.filter((e) => e !== focus) };
+  }, [data]);
+
+  const ctx: DayContext | null = data ? {
+    focus: plan.focus, events: plan.events, tasks: plan.tasks,
+    doneCount: plan.tasks.filter((t) => done.includes(entryKey(t))).length,
+    email: data.email ?? null, sources: data.sources ?? [], weather,
+  } : null;
+
+  const toggleDone = (e: Entry) => {
+    const k = entryKey(e);
+    setDoneMap((m) => ({ ...m, [today]: done.includes(k) ? done.filter((x) => x !== k) : [...done, k] }));
+  };
+  const toggleSave = (e: Entry) => {
+    const k = entryKey(e);
+    setSavedMap((m) => ({
+      ...m,
+      [today]: saved.some((s) => s.key === k) ? saved.filter((s) => s.key !== k) : [...saved, { key: k, title: e.title, time: e.time }],
+    }));
+  };
+  const removeSaved = (k: string) => setSavedMap((m) => ({ ...m, [today]: saved.filter((s) => s.key !== k) }));
+  const savedKeys = saved.map((s) => s.key);
+
+  const goTo = (id: NavId) => {
+    if (id === 'settings') { setSettingsOpen(true); return; }
+    setNav(id);
+    const target = NAV.find((n) => n.id === id)?.target;
+    if (target === 'top') window.scrollTo({ top: 0, behavior: 'smooth' });
+    else if (target) document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const part = partOfDay(now.getHours());
+  const reflection = REFLECTIONS[Math.floor((now.getTime() - new Date(now.getFullYear(), 0, 0).getTime()) / 864e5) % REFLECTIONS.length];
+
+  const script = useMemo(() => {
+    if (!data) return '';
+    const bits = [`Good ${part}, ${profile.name}.`];
+    if (data.note) bits.push(data.note);
+    if (plan.focus) bits.push(`Your focus today is ${plan.focus.title}${plan.focus.time ? `, due at ${plan.focus.time}` : ''}.`);
+    if (plan.events.length) bits.push(`On your calendar: ${plan.events.map((e) => `${e.title}${e.time ? ` at ${e.time}` : ''}`).join('; ')}.`);
+    if (plan.tasks.length) bits.push(`Plus ${plural(plan.tasks.length, 'smaller task')}.`);
+    if (data.email?.summary) bits.push(`In your inbox: ${data.email.summary}`);
+    if (weather && weather !== 'error') bits.push(`It is ${weather.temp} degrees and ${(WEATHER_TEXT[weather.code] ?? 'mixed').toLowerCase()}, with a high of ${weather.high}.`);
+    return bits.join(' ');
+  }, [data, plan, part, profile.name, weather]);
+  const minutes = Math.max(1, Math.round(script.split(/\s+/).length / 160));
+
+  if (!password) {
+    return <SignIn notice={notice} onSignedIn={(pw) => { sessionStorage.setItem(KEY.password, pw); setNotice(''); setPassword(pw); }} />;
+  }
+
+  const failed = data?.sources.filter((s) => s.configured && !s.ok) ?? [];
+  const menu = [
+    { label: 'Refresh brief', icon: 'refresh' as IconName, onSelect: () => load(password) },
+    { label: 'Settings', icon: 'settings' as IconName, onSelect: () => setSettingsOpen(true) },
+    { label: 'Sign out', icon: 'logout' as IconName, onSelect: () => signOut() },
+  ];
+
+  return (
+    <div className="min-h-dvh pb-20 md:pb-0 md:pl-[76px]">
+      <Rail active={nav} onNav={goTo} museId={profile.muse} />
+      <TopBar now={now} theme={theme} setTheme={setTheme} menu={menu} />
+
+      <main id="top" className="mx-auto grid max-w-[1240px] gap-x-12 gap-y-10 px-5 pb-16 pt-10 sm:px-8 sm:pt-14 lg:grid-cols-[minmax(0,1fr)_340px]">
+        {/* ---------- The daily report ---------- */}
+        <article className="min-w-0 space-y-12" aria-labelledby="greeting">
+          <header>
+            <h1 id="greeting" className="head text-[clamp(40px,7vw,68px)] leading-[1.02] text-ink">
+              Good {part}, <span className="font-serif font-normal italic tracking-normal">{profile.name}.</span>
+            </h1>
+            <p className="mt-5 max-w-[56ch] text-lg text-muted">
+              This is today's brief: the one thing to get done, where your hours go, and the small tasks around them.
+            </p>
+            {brief.phase === 'ready' && (
+              data?.status === 'model_error'
+                ? <p className="mt-4 max-w-[60ch] text-[17px] text-ink">The summary could not be written this time, so everything is listed as it came in.</p>
+                : data?.note ? <p className="mt-4 max-w-[60ch] font-serif text-[21px] leading-snug text-ink">{data.note}</p> : null
+            )}
+            {failed.length > 0 && (
+              <p className="mt-4 flex items-start gap-2 font-ui text-sm font-semibold text-warn">
+                <Icon name="alert" className="mt-0.5 size-4 shrink-0" />
+                {failed.map((s) => s.name).join(' and ')} could not be reached, so {failed.length === 1 ? 'its' : 'their'} items are missing.
+                <button type="button" onClick={() => load(password)} className="underline underline-offset-2">Try again</button>
+              </p>
+            )}
+          </header>
+
+          {brief.phase === 'loading' && (
+            <div className="space-y-6" aria-live="polite">
+              <p className="sr-only">Gathering today's brief</p>
+              <Card className="p-6"><div className="skeleton h-14 w-full" /></Card>
+              <Card className="p-8"><div className="skeleton h-4 w-24" /><div className="skeleton mt-4 h-8 w-3/4" /><div className="skeleton mt-4 h-4 w-1/2" /></Card>
+              <div className="space-y-3"><div className="skeleton h-5 w-full" /><div className="skeleton h-5 w-5/6" /><div className="skeleton h-5 w-4/6" /></div>
+            </div>
+          )}
+
+          {brief.phase === 'error' && (
+            <Card className="p-7" role="alert">
+              <p className="head text-xl text-ink">{brief.message}</p>
+              <button type="button" onClick={() => load(password)} className="mt-4 rounded-control bg-accent px-4 py-2.5 font-ui text-sm font-semibold text-on-accent hover:opacity-90">Try again</button>
+            </Card>
+          )}
+
+          {brief.phase === 'ready' && (
+            <>
+              <AudioBrief script={script} minutes={minutes} />
+
+              <section aria-labelledby="focus-title">
+                <SectionHead id="focus-title" title="Your focus" />
+                <FocusCard entry={plan.focus} saved={!!plan.focus && savedKeys.includes(entryKey(plan.focus))} onSave={() => plan.focus && toggleSave(plan.focus)} />
+              </section>
+
+              <section aria-labelledby="rhythm" className="scroll-mt-24">
+                <SectionHead id="rhythm" title="Today's rhythm" aside={plan.events.length ? plural(plan.events.length, 'event') : undefined} />
+                <Rhythm events={plan.events} savedKeys={savedKeys} toggleSave={toggleSave} />
+              </section>
+
+              <section aria-labelledby="wins" className="scroll-mt-24">
+                <SectionHead id="wins" title="Small wins" aside={plan.tasks.length ? `${ctx?.doneCount ?? 0} of ${plan.tasks.length} done` : undefined} />
+                <SmallWins tasks={plan.tasks} done={done} toggleDone={toggleDone} savedKeys={savedKeys} toggleSave={toggleSave} />
+              </section>
+            </>
+          )}
+
+          <section aria-labelledby="weather-title">
+            <SectionHead id="weather-title" title="Outside" />
+            <WeatherCard weather={weather} />
+          </section>
+
+          <section aria-labelledby="reflect-title" className="border-t border-line pt-10 themed">
+            <h2 id="reflect-title" className="font-ui text-xs font-bold text-accent">Before the day ends</h2>
+            <p className="mt-3 max-w-[30ch] font-serif text-[clamp(26px,3.6vw,34px)] italic leading-[1.2] text-ink">{reflection}</p>
+          </section>
+        </article>
+
+        {/* ---------- Muse and context ---------- */}
+        <aside className="min-w-0 space-y-5 lg:sticky lg:top-24 lg:self-start" aria-label="Your muse and insights">
+          <MusePanel museId={profile.muse} setMuse={(m) => setProfile((p) => ({ ...p, muse: m }))} ctx={ctx} />
+          {data && <InboxCard email={data.email ?? null} />}
+          <SavedCard items={saved} remove={removeSaved} />
+          {data && <SourcesCard sources={data.sources} />}
+        </aside>
+      </main>
+
+      <Settings open={settingsOpen} onClose={() => setSettingsOpen(false)}
+        name={profile.name} setName={(n) => setProfile((p) => ({ ...p, name: n }))}
+        museId={profile.muse} setMuse={(m) => setProfile((p) => ({ ...p, muse: m }))}
+        theme={theme} setTheme={setTheme} />
+    </div>
+  );
+}

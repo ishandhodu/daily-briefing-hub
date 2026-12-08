@@ -29,7 +29,7 @@ test('drops unknown ids', () => {
   ], { filtered: true }), items);
   assert.equal(r.entries.length, 1);
   assert.deepEqual(r.entries[0], {
-    title: 'Case memo', group: 'morning', time: '10:00 AM', sources: ['Canvas', 'Todoist'], flag: 'Do it', overdue: true,
+    title: 'Case memo', group: 'morning', time: '10:00 AM', sources: ['Canvas', 'Todoist'], flag: 'Do it', overdue: true, kind: 'assignment',
   });
 });
 
@@ -71,7 +71,7 @@ test('items the model omits are appended as their own entries when filtered is f
     const r = parseModelReply(reply([{ ids: ['gp1'], title: 'gp1', flag: null }], extra), items);
     assert.equal(r.entries.length, 5);
     assert.deepEqual(r.entries.map((e) => e.time), ['10:00 AM', '11:00 AM', '3:00 PM', '8:00 PM', null]);
-    assert.deepEqual(r.entries.find((e) => e.sources[0] === 'Trello'), { title: 'tr1', group: 'anytime', time: null, sources: ['Trello'], flag: null, overdue: false });
+    assert.deepEqual(r.entries.find((e) => e.sources[0] === 'Trello'), { title: 'tr1', group: 'anytime', time: null, sources: ['Trello'], flag: null, overdue: false, kind: 'task' });
   }
 });
 
@@ -103,7 +103,7 @@ test('throws on unparseable reply', () => {
 test('rawEntries makes one entry per item', () => {
   const r = rawEntries(items);
   assert.equal(r.length, 5);
-  assert.deepEqual(r.find((e) => e.title === 'tr1'), { title: 'tr1', group: 'anytime', time: null, sources: ['Trello'], flag: null, overdue: false });
+  assert.deepEqual(r.find((e) => e.title === 'tr1'), { title: 'tr1', group: 'anytime', time: null, sources: ['Trello'], flag: null, overdue: false, kind: 'task' });
 });
 
 const okJson = (data) => async () => ({ ok: true, status: 200, json: async () => data });
@@ -237,4 +237,14 @@ test('no emails gives email null; a malformed email part gives an empty summary'
   const r = parseModelReply(reply([], { email: 'oops' }), items, emails);
   assert.equal(r.email.summary, '');
   assert.equal(r.email.sections.reduce((n, s) => n + s.emails.length, 0), 4);
+});
+
+test('entries carry a kind: event beats assignment beats task', () => {
+  const r = parseModelReply(reply([
+    { ids: ['gp1'], title: 'x', group: 'afternoon' },
+    { ids: ['cv1', 'td1'], title: 'Case memo', group: 'morning' },
+    { ids: ['tr1'], title: 'tr1', group: 'anytime' },
+  ]), items);
+  const kind = (t) => r.entries.find((e) => e.title === t).kind;
+  assert.deepEqual([kind('gp1'), kind('Case memo'), kind('tr1')], ['event', 'assignment', 'task']);
 });

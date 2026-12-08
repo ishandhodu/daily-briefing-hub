@@ -232,8 +232,7 @@ function Icon({ name, className = 'size-5', strokeWidth = 1.6 }: { name: IconNam
 // VEX's mark: a pixel creature shaped like a V, on a 9x9 grid.
 // Ears and body are separate groups so they can move on their own when poked.
 const BODY: [number, number, number][] = [ // [x, y, width]
-  [0, 2, 9], [0, 3, 2], [3, 3, 3], [7, 3, 2], [0, 4, 2], [3, 4, 3], [7, 4, 2],
-  [1, 5, 7], [2, 6, 5], [3, 7, 3], [4, 8, 1],
+  [0, 2, 9], [0, 3, 9], [0, 4, 9], [1, 5, 7], [2, 6, 5], [3, 7, 3], [4, 8, 1],
 ];
 const EAR_L: [number, number, number][] = [[0, 0, 1], [0, 1, 2]];
 const EAR_R: [number, number, number][] = [[8, 0, 1], [7, 1, 2]];
@@ -241,11 +240,46 @@ const SPARKS: [number, number][] = [[-2, 1], [10, 2], [-1, 7], [9, 7]];
 const px = (cells: [number, number, number][]) =>
   cells.map(([x, y, w]) => <rect key={`${x}-${y}`} x={x} y={y} width={w} height={1} />);
 
-function Logo({ size = 'size-8' }: { size?: string }) {
-  const [poke, setPoke] = useState(0);
+// `watch`: the eyes follow the pointer anywhere on the page, in half-pixel steps.
+// `auto`: hops on its own every few seconds, and glances around when the pointer is still.
+function Logo({ size = 'size-8', watch = false, auto = false, onPoke }: { size?: string; watch?: boolean; auto?: boolean; onPoke?: () => void }) {
+  const [act, setAct] = useState<{ n: number; kind: 'poked' | 'hopped' | null }>({ n: 0, kind: null });
+  const [look, setLook] = useState<[number, number]>([0, 0]);
+  const ref = useRef<HTMLSpanElement>(null);
+  const lastMove = useRef(0);
+  const poke = () => { setAct((a) => ({ n: a.n + 1, kind: 'poked' })); onPoke?.(); };
+
+  useEffect(() => {
+    if (!watch) return;
+    const move = (e: PointerEvent) => {
+      const el = ref.current;
+      if (!el) return;
+      lastMove.current = Date.now();
+      const r = el.getBoundingClientRect();
+      const x = e.clientX - (r.left + r.width / 2);
+      const y = e.clientY - (r.top + r.height / 2);
+      const d = Math.hypot(x, y);
+      const next: [number, number] = d < r.width * 0.2 ? [0, 0] : [Math.round((x / d) * 2) / 2, Math.round(y / d) * 0.5];
+      setLook((l) => (l[0] === next[0] && l[1] === next[1] ? l : next));
+    };
+    window.addEventListener('pointermove', move, { passive: true });
+    return () => window.removeEventListener('pointermove', move);
+  }, [watch]);
+
+  useEffect(() => {
+    if (!auto) return;
+    const GLANCES: [number, number][] = [[0, 0], [-1, 0], [1, 0], [0.5, -0.5], [-0.5, 0.5], [0, 0]];
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      setAct((a) => ({ n: a.n + 1, kind: 'hopped' }));
+      if (Date.now() - lastMove.current > 3000) setLook(GLANCES[Math.floor(Math.random() * GLANCES.length)]);
+    }, 4200);
+    return () => window.clearInterval(id);
+  }, [auto]);
+
   return (
-    <span className={cx('vex-logo inline-grid place-items-center', poke > 0 && 'poked')} key={poke}
-      onPointerEnter={() => setPoke((n) => n + 1)} onClick={() => setPoke((n) => n + 1)}
+    <span ref={ref} className={cx('vex-logo inline-grid place-items-center', act.kind, watch && 'cursor-pointer')} key={act.n}
+      onPointerEnter={watch ? undefined : poke} onClick={poke}
       role="img" aria-label="VEX">
       <svg viewBox="-3 -2 15 12" className={cx(size, 'overflow-visible')} shapeRendering="crispEdges" aria-hidden="true">
         <g className="vex-sparks fill-accent">{SPARKS.map(([x, y]) => <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} />)}</g>
@@ -255,13 +289,42 @@ function Logo({ size = 'size-8' }: { size?: string }) {
             <g className="vex-ear-r">{px(EAR_R)}</g>
             {px(BODY)}
           </g>
-          <g className="vex-eyes" style={{ fill: 'var(--on-accent)' }}>
-            <rect x={2} y={3} width={1} height={2} /><rect x={6} y={3} width={1} height={2} />
+          <g transform={`translate(${look[0]} ${look[1]})`}>
+            <g className="vex-eyes" style={{ fill: 'var(--on-accent)' }}>
+              <rect x={2} y={3} width={1} height={2} /><rect x={6} y={3} width={1} height={2} />
+            </g>
           </g>
           <rect className="vex-mouth" x={4} y={5} width={1} height={1} style={{ fill: 'var(--on-accent)' }} />
         </g>
       </svg>
     </span>
+  );
+}
+
+// Small pixel drawings, one string per row: '#' is a filled pixel.
+const SPRITES = {
+  star: ['...#...', '..###..', '#######', '.#####.', '..###..', '.##.##.', '##...##'],
+  heart: ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'],
+  mail: ['#########', '##.....##', '#.#...#.#', '#..#.#..#', '#...#...#', '#########'],
+  calendar: ['.#...#.', '#######', '#######', '#.....#', '#.#.#.#', '#.....#', '#######'],
+  check: ['......#', '.....##', '#...##.', '##.##..', '.###...', '..#....'],
+  sparkle: ['..#..', '..#..', '##.##', '..#..', '..#..'],
+  book: ['##...##', '#.#.#.#', '#..#..#', '#..#..#', '#..#..#', '#######'],
+} as const;
+type SpriteName = keyof typeof SPRITES;
+
+function PixelSprite({ art, scale = 3, className }: { art: SpriteName; scale?: number; className?: string }) {
+  const rows = SPRITES[art];
+  const w = Math.max(...rows.map((r) => r.length));
+  const cells: [number, number, number][] = [];
+  rows.forEach((row, y) => {
+    for (const m of row.matchAll(/#+/g)) cells.push([m.index ?? 0, y, m[0].length]);
+  });
+  return (
+    <svg viewBox={`0 0 ${w} ${rows.length}`} width={w * scale} height={rows.length * scale}
+      shapeRendering="crispEdges" className={cx('shrink-0 fill-current', className)} aria-hidden="true">
+      {px(cells)}
+    </svg>
   );
 }
 
@@ -383,6 +446,13 @@ function SignIn({ onSignedIn, notice }: { onSignedIn: (pw: string) => void; noti
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(notice);
+  // What VEX says: the next of BUBBLE_LINES every few seconds, or a reply right after a poke.
+  const [talk, setTalk] = useState({ line: 0, poke: 0, poked: false });
+  useEffect(() => {
+    const id = window.setTimeout(() => setTalk((t) => ({ ...t, line: t.line + 1, poked: false })), talk.poked ? 2400 : 3800);
+    return () => window.clearTimeout(id);
+  }, [talk]);
+  const said = talk.poked ? POKE_LINES[(talk.poke - 1) % POKE_LINES.length] : BUBBLE_LINES[talk.line % BUBBLE_LINES.length];
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -402,24 +472,101 @@ function SignIn({ onSignedIn, notice }: { onSignedIn: (pw: string) => void; noti
   };
 
   return (
-    <main className="grid min-h-dvh place-items-center px-6">
-      <Card className="w-full max-w-sm p-8">
-        <Logo size="size-14" />
-        <h1 className="head mt-6 text-3xl text-ink">VEX</h1>
-        <p className="mt-2 text-muted">Your daily brief is private. Enter your password to open it.</p>
-        <form onSubmit={submit} className="mt-6 space-y-3">
-          <label htmlFor="pw" className="sr-only">Password</label>
-          <input id="pw" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)}
-            placeholder="Password" autoFocus
-            className="themed w-full rounded-control border border-line bg-bg px-4 py-3 font-ui text-ink placeholder:text-muted focus:border-accent focus:outline-none" />
-          <button type="submit" disabled={busy || !pw}
-            className="themed w-full rounded-control bg-accent px-4 py-3 font-ui font-semibold text-on-accent hover:opacity-90 disabled:opacity-50">
-            {busy ? 'Checking…' : 'Open my brief'}
-          </button>
-        </form>
-        <p role="alert" className="mt-3 min-h-6 font-ui text-sm text-warn">{msg}</p>
+    <main className="vex-dots relative grid min-h-dvh place-items-center overflow-hidden px-4 py-10 sm:px-6">
+      {FLOATERS.map((f, i) => (
+        <span key={i} className={cx('vex-float pointer-events-none absolute hidden lg:block', f.tone)} style={{ ...f.at, animationDelay: `${i * -0.7}s` }}>
+          <PixelSprite art={f.art} scale={f.scale} />
+        </span>
+      ))}
+      <Card className="relative z-10 grid w-full max-w-4xl overflow-hidden md:grid-cols-[1.15fr_1fr]">
+        <div className="vex-plus relative order-last bg-accent-soft p-7 sm:p-10 md:order-none">
+          <div className="relative flex items-end gap-5">
+            <Logo size="size-32" watch auto onPoke={() => setTalk((t) => ({ ...t, poke: t.poke + 1, poked: true }))} />
+            <Bubble text={said} id={`${talk.line}-${talk.poke}`} />
+          </div>
+          <h1 className="head relative mt-8 text-3xl leading-tight text-ink sm:text-4xl">Your whole day on one page.</h1>
+          <p className="relative mt-3 max-w-prose text-muted">
+            VEX reads your to-dos, Trello projects, Canvas assignments, calendars and inbox, then writes one calm plan for today.
+          </p>
+          <ul className="relative mt-6 space-y-3">
+            {FEATURES.map((f) => (
+              <li key={f.art} className="flex items-center gap-3 text-sm text-ink">
+                <span className="themed grid size-8 shrink-0 place-items-center rounded-control bg-surface text-accent"><PixelSprite art={f.art} scale={2} /></span>
+                {f.text}
+              </li>
+            ))}
+          </ul>
+          <div className="relative mt-8 flex flex-wrap items-center gap-2">
+            <span className="mr-1 basis-full font-ui text-xs text-muted sm:basis-auto">Works with</span>
+            {['todoist', 'trello', 'canvas', 'gcal', 'outlook', 'gmail'].map((id) => (
+              <span key={id} title={CONNECTOR_NAMES[id]} className="themed grid size-8 place-items-center rounded-control bg-surface">
+                <SourceLogo name={id} className="size-4" />
+                <span className="sr-only">{CONNECTOR_NAMES[id]}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-col justify-center p-7 sm:p-10">
+          <div className="flex items-center gap-2 text-accent"><PixelSprite art="sparkle" scale={2} /><span className="font-ui text-sm font-semibold">VEX</span></div>
+          <h2 className="head mt-3 text-2xl text-ink">Open your brief</h2>
+          <p className="mt-2 text-muted">Your brief is private. Enter your password to open it.</p>
+          <form onSubmit={submit} className="mt-6 space-y-3">
+            <label htmlFor="pw" className="sr-only">Password</label>
+            <input id="pw" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)}
+              placeholder="Password" autoFocus
+              className="themed w-full rounded-control border border-line bg-bg px-4 py-3 font-ui text-ink placeholder:text-muted focus:border-accent focus:outline-none" />
+            <button type="submit" disabled={busy || !pw}
+              className="themed w-full rounded-control bg-accent px-4 py-3 font-ui font-semibold text-on-accent hover:opacity-90 disabled:opacity-50">
+              {busy ? 'Checking…' : 'Open my brief'}
+            </button>
+          </form>
+          <p role="alert" className="mt-3 min-h-6 font-ui text-sm text-warn">{msg}</p>
+          <div className="vex-rule mt-4" aria-hidden="true" />
+          <p className="mt-4 flex items-center gap-2 font-ui text-xs text-muted">
+            <PixelSprite art="heart" scale={2} className="text-accent" />Tap VEX to say hi.
+          </p>
+        </div>
       </Card>
     </main>
+  );
+}
+
+const FEATURES: { art: SpriteName; text: string }[] = [
+  { art: 'check', text: 'A to-do list with overdue tasks first' },
+  { art: 'calendar', text: 'Meetings from your Gmail and Babson calendars' },
+  { art: 'book', text: 'Canvas assignments due in the next two weeks' },
+  { art: 'mail', text: 'Email sorted into action items, job alerts, finance and spam' },
+];
+
+const CONNECTOR_NAMES: Record<string, string> = {
+  todoist: 'Todoist', trello: 'Trello', canvas: 'Canvas', gcal: 'Google Calendar', outlook: 'Outlook', gmail: 'Gmail',
+};
+
+// Pixel drawings drifting in the margins on wide screens.
+const FLOATERS: { art: SpriteName; scale: number; tone: string; at: React.CSSProperties }[] = [
+  { art: 'star', scale: 5, tone: 'text-accent/40', at: { left: '7%', top: '12%' } },
+  { art: 'sparkle', scale: 3, tone: 'text-accent/50', at: { left: '14%', top: '30%' } },
+  { art: 'mail', scale: 5, tone: 'text-muted/30', at: { left: '5%', top: '62%' } },
+  { art: 'check', scale: 4, tone: 'text-accent/35', at: { left: '12%', bottom: '10%' } },
+  { art: 'heart', scale: 5, tone: 'text-accent/40', at: { right: '8%', top: '16%' } },
+  { art: 'calendar', scale: 5, tone: 'text-muted/30', at: { right: '12%', top: '44%' } },
+  { art: 'sparkle', scale: 3, tone: 'text-accent/50', at: { right: '6%', bottom: '24%' } },
+  { art: 'book', scale: 4, tone: 'text-accent/35', at: { right: '13%', bottom: '8%' } },
+];
+
+const BUBBLE_LINES = ["Hi, I'm VEX.", "I read your day so you don't have to.", 'Six apps in, one plan out.', "Tap me. I don't bite."];
+const POKE_LINES = ['Hehe, that tickles.', 'Boop!', 'Ready when you are.'];
+
+function Bubble({ text, id }: { text: string; id: string }) {
+  return (
+    <div className="mb-20 min-w-0 flex-1" aria-live="polite">
+      <p key={id} className="vex-pop pixel-box relative inline-block max-w-[15rem] bg-surface px-3 py-2 font-ui text-sm text-ink">
+        {text}
+        <span className="absolute -bottom-[8px] left-3 size-[4px] bg-ink" aria-hidden="true" />
+        <span className="absolute -bottom-[12px] left-[6px] size-[4px] bg-ink" aria-hidden="true" />
+      </p>
+    </div>
   );
 }
 

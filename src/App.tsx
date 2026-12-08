@@ -546,12 +546,22 @@ function SaveToggle({ saved, onToggle, title }: { saved: boolean; onToggle: () =
   );
 }
 
+// A calendar shared as "free/busy only" sends these words instead of meeting names.
+const BUSY_ONLY = /^(busy|free|tentative|away|out of office|working elsewhere)$/i;
+
 function Rhythm({ events, savedKeys, toggleSave }: { events: Entry[]; savedKeys: string[]; toggleSave: (e: Entry) => void }) {
   const [all, setAll] = useState(false);
   if (!events.length) return <p className="text-muted">No meetings or events on your calendar today.</p>;
   const shown = all ? events : events.slice(0, 4);
+  const hidden = [...new Set(events.filter((e) => BUSY_ONLY.test(e.title.trim())).flatMap((e) => e.sources).map(sourceName))];
   return (
     <>
+      {hidden.length > 0 && (
+        <p className="mb-2 flex items-start gap-2 rounded-control bg-surface-2 px-3 py-2.5 font-ui text-[13px] font-semibold text-ink themed">
+          <Icon name="alert" className="mt-0.5 size-4 shrink-0 text-warn" />
+          <span>{hidden.join(' and ')} {hidden.length === 1 ? 'is' : 'are'} shared as busy-only, so meeting names are hidden. Share {hidden.length === 1 ? 'it' : 'them'} with full details and update the link in Vercel.</span>
+        </p>
+      )}
       <ol className="relative">
         {shown.map((e, i) => (
           <li key={entryKey(e) + i} className="group grid grid-cols-[76px_1fr_auto] items-start gap-4 border-b border-line py-4 last:border-b-0 themed sm:grid-cols-[96px_1fr_auto]">

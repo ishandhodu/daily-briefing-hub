@@ -222,6 +222,8 @@
     var box = el('div', 'banner');
     var failed = false;
     (sources || []).forEach(function (s) {
+      // Ishan has no business calendar to connect, so its absence isn't news.
+      if (!s.configured && s.name === 'Google (business)') return;
       if (!s.configured) {
         box.appendChild(el('p', null, s.name === 'Outlook'
           ? "Outlook isn't connected, so school meetings are left out."

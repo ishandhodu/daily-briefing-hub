@@ -20,6 +20,9 @@ interface Entry {
 interface MailLine { from: string; subject: string; time: string | null; unread: boolean }
 interface MailSection { key: string; title: string; folded: boolean; emails: MailLine[] }
 interface Source { name: string; configured: boolean; ok: boolean; error?: string | null }
+interface Assignment { title: string; course: string | null; due: string; dueLabel: string; allDay: boolean }
+interface Announcement { title: string; course: string | null; posted: string; postedLabel: string; excerpt: string; url: string | null }
+interface School { assignments: Assignment[]; announcements: Announcement[] }
 interface Brief {
   status: 'ok' | 'empty' | 'offtopic' | 'model_error';
   note?: string;
@@ -27,6 +30,7 @@ interface Brief {
   entries?: Entry[];
   email?: { summary: string; sections: MailSection[] } | null;
   sources: Source[];
+  school?: School;
 }
 type BriefState =
   | { phase: 'loading' }
@@ -126,7 +130,12 @@ const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate(
 const partOfDay = (h: number) => (h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening');
 const entryKey = (e: Entry) => `${e.title}|${e.sources.join(',')}`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const sourceName = (s: string) => (s === 'Google (personal)' ? 'Google Calendar' : s);
+const SOURCE_NAMES: Record<string, string> = {
+  'Google (personal)': 'Gmail calendar',
+  Outlook: 'Babson calendar',
+  'Canvas announcements': 'Announcements',
+};
+const sourceName = (s: string) => SOURCE_NAMES[s] ?? s;
 const sourceList = (a: string[]) => a.map(sourceName).join(' and ');
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -199,6 +208,7 @@ const PATHS = {
   close: 'M6 6l12 12M18 6 6 18',
   alert: 'M12 4 2.8 19.5h18.4L12 4ZM12 10v4M12 16.8h.01',
   dot: 'M12 12h.01',
+  school: 'M2.5 9.5 12 5l9.5 4.5L12 14 2.5 9.5ZM6.5 11.5v4c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5v-4M21.5 9.5V15',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
 } as const;
 type IconName = keyof typeof PATHS;
@@ -338,11 +348,13 @@ function SignIn({ onSignedIn, notice }: { onSignedIn: (pw: string) => void; noti
    Navigation rail and top bar
    ============================================================ */
 
-type NavId = 'brief' | 'calendar' | 'tasks' | 'saved' | 'settings';
+type NavId = 'brief' | 'tasks' | 'school' | 'calendar' | 'mail' | 'saved' | 'settings';
 const NAV: { id: NavId; label: string; icon: IconName; target?: string }[] = [
   { id: 'brief', label: 'Daily brief', icon: 'brief', target: 'top' },
-  { id: 'calendar', label: 'Calendar', icon: 'calendar', target: 'rhythm' },
-  { id: 'tasks', label: 'Tasks', icon: 'tasks', target: 'wins' },
+  { id: 'tasks', label: 'To-do list', icon: 'tasks', target: 'todo' },
+  { id: 'school', label: 'School', icon: 'school', target: 'school' },
+  { id: 'calendar', label: "Today's rhythm", icon: 'calendar', target: 'rhythm' },
+  { id: 'mail', label: 'Important emails', icon: 'mail', target: 'mail' },
   { id: 'saved', label: 'Saved', icon: 'saved', target: 'saved' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
@@ -534,34 +546,6 @@ function SaveToggle({ saved, onToggle, title }: { saved: boolean; onToggle: () =
   );
 }
 
-function FocusCard({ entry, saved, onSave }: { entry: Entry | null; saved: boolean; onSave: () => void }) {
-  if (!entry) {
-    return (
-      <Card className="p-7">
-        <p className="head text-2xl text-ink">A clear day.</p>
-        <p className="mt-2 text-muted">Nothing is due. Pick one thing you have been meaning to start.</p>
-      </Card>
-    );
-  }
-  return (
-    <Card as="article" className="relative overflow-hidden p-7 sm:p-8">
-      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-accent themed" />
-      <div className="flex items-start justify-between gap-4">
-        <p className={cx('font-ui text-xs font-bold', entry.overdue ? 'text-warn' : 'text-accent')}>
-          {entry.overdue ? 'Overdue, finish this first' : entry.time ? `Due ${entry.time}` : 'Due today'}
-        </p>
-        <SaveToggle saved={saved} onToggle={onSave} title={entry.title} />
-      </div>
-      <h3 className="head mt-2 text-[clamp(26px,4vw,36px)] leading-[1.1] text-ink">{entry.title}</h3>
-      <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 font-ui text-sm text-muted">
-        <span className="flex items-center gap-1.5"><Icon name="clock" className="size-4" />{entry.time ?? 'Anytime today'}</span>
-        <span className="flex items-center gap-1.5"><Icon name="dot" className="size-4" strokeWidth={6} />{sourceList(entry.sources)}</span>
-      </div>
-      {entry.flag && <p className="mt-4 flex gap-2 text-[15px] text-ink"><Icon name="flag" className="mt-0.5 size-4 shrink-0 text-accent" />{entry.flag}</p>}
-    </Card>
-  );
-}
-
 function Rhythm({ events, savedKeys, toggleSave }: { events: Entry[]; savedKeys: string[]; toggleSave: (e: Entry) => void }) {
   const [all, setAll] = useState(false);
   if (!events.length) return <p className="text-muted">No meetings or events on your calendar today.</p>;
@@ -590,10 +574,10 @@ function Rhythm({ events, savedKeys, toggleSave }: { events: Entry[]; savedKeys:
   );
 }
 
-function SmallWins({ tasks, done, toggleDone, savedKeys, toggleSave }: {
+function TodoList({ tasks, done, toggleDone, savedKeys, toggleSave }: {
   tasks: Entry[]; done: string[]; toggleDone: (e: Entry) => void; savedKeys: string[]; toggleSave: (e: Entry) => void;
 }) {
-  if (!tasks.length) return <p className="text-muted">No other tasks today. The focus is the whole list.</p>;
+  if (!tasks.length) return <p className="text-muted">Nothing on your to-do list today. Todoist and Trello items due today show up here.</p>;
   return (
     <ul className="space-y-1">
       {tasks.map((t, i) => {
@@ -660,7 +644,7 @@ interface DayContext {
 }
 
 function museGuidance(id: MuseId, c: DayContext): { lead: string; body: string } {
-  const reply = c.email?.sections.find((s) => s.key === 'reply')?.emails ?? [];
+  const reply = c.email?.sections.find((s) => s.key === 'action')?.emails ?? [];
   const overdue = [c.focus, ...c.tasks].filter((e): e is Entry => !!e && e.overdue);
   const firstEvent = c.events.find((e) => e.time);
   const evening = c.events.filter((e) => e.group === 'evening');
@@ -676,16 +660,16 @@ function museGuidance(id: MuseId, c: DayContext): { lead: string; body: string }
         : { lead: 'Nothing urgent to guard.', body: 'Use the open time for the thing you keep postponing.' };
     case 'scarlet':
       return reply.length
-        ? { lead: `${plural(reply.length, 'email')} wait on you.`, body: `Start with ${reply[0].from}: "${reply[0].subject}". Short replies now save long ones later.` }
+        ? { lead: `${plural(reply.length, 'email')} need${reply.length === 1 ? 's' : ''} you.`, body: `Start with ${reply[0].from}: "${reply[0].subject}". Short replies now save long ones later.` }
         : { lead: 'Your inbox can wait.', body: c.email?.summary || 'No email needs an answer from you today.' };
     case 'shade':
       return firstEvent
         ? { lead: `Your day turns on ${firstEvent.time}.`, body: `Everything before ${firstEvent.title} is your deep-work window. Sequence the hard thing first.` }
-        : { lead: 'No fixed points today.', body: 'Set your own: pick a start time for the focus and protect it like a meeting.' };
+        : { lead: 'No fixed points today.', body: 'Set your own: pick a start time for the top of your to-do list and protect it like a meeting.' };
     case 'sunny':
       return c.tasks.length
-        ? { lead: c.doneCount ? `${plural(c.doneCount, 'win')} already.` : 'Every win counts.', body: left > 0 ? `${plural(left, 'small task')} left. Clear one in the next ten minutes and the rest feel lighter.` : 'Every small task is done. That is a good day.' }
-        : { lead: 'A light list today.', body: 'Spend the spare energy on the focus and call it a win.' };
+        ? { lead: c.doneCount ? `${plural(c.doneCount, 'win')} already.` : 'Every win counts.', body: left > 0 ? `${plural(left, 'more task')} after this one. Clear one in the next ten minutes and the rest feel lighter.` : 'Every small task is done. That is a good day.' }
+        : { lead: 'A light list today.', body: 'Spend the spare energy on what is next at school and call it a win.' };
     case 'grub':
       return overdue.length
         ? { lead: `${plural(overdue.length, 'thing')} slipped.`, body: `Fix "${overdue[0].title}" first. Overdue work gets heavier every hour it waits.` }
@@ -710,7 +694,7 @@ function museGuidance(id: MuseId, c: DayContext): { lead: string; body: string }
       return { lead: 'Leave room to think.', body: 'Keep fifteen quiet minutes before the day ends. Answer the reflection below with a single honest line.' };
     case 'grok': {
       const wx = c.weather && c.weather !== 'error' ? ` ${c.weather.temp}° outside.` : '';
-      return { lead: 'Today at a glance.', body: `${plural(c.events.length, 'event')}, ${plural(c.tasks.length + (c.focus ? 1 : 0), 'task')}, ${plural(reply.length, 'reply', 'replies')} owed.${wx}` };
+      return { lead: 'Today at a glance.', body: `${plural(c.events.length, 'event')}, ${plural(c.tasks.length + (c.focus ? 1 : 0), 'task')}, ${plural(reply.length, 'email action', 'email actions')}.${wx}` };
     }
   }
 }
@@ -754,40 +738,117 @@ function MusePanel({ museId, setMuse, ctx }: { museId: MuseId; setMuse: (id: Mus
   );
 }
 
-function InboxCard({ email }: { email: Brief['email'] }) {
-  if (!email || !email.sections.length) {
-    return (
-      <Card className="p-6">
-        <p className="flex items-center gap-2 font-ui text-sm font-bold text-ink"><Icon name="mail" className="size-4 text-accent" />Inbox</p>
-        <p className="mt-2 text-sm text-muted">No new email in the last day.</p>
-      </Card>
-    );
-  }
-  const reply = email.sections.find((s) => s.key === 'reply');
-  const counts = email.sections.filter((s) => s.key !== 'reply');
+function SchoolSection({ school, source }: { school: School; source?: Source }) {
+  const [all, setAll] = useState(false);
+  const { assignments, announcements } = school;
+  const shown = all ? assignments : assignments.slice(0, 6);
   return (
-    <Card className="p-6">
-      <p className="flex items-center gap-2 font-ui text-sm font-bold text-ink"><Icon name="mail" className="size-4 text-accent" />Inbox, last 24 hours</p>
-      {email.summary && <p className="mt-3 text-[15px] leading-relaxed text-ink">{email.summary}</p>}
-      {reply && (
-        <div className="mt-4">
-          <p className="font-ui text-xs font-bold text-accent">Needs a reply</p>
+    <div className="space-y-8">
+      <div>
+        <h3 className="font-ui text-sm font-bold text-ink">Assignments, next two weeks</h3>
+        {assignments.length ? (
+          <>
+            <ol className="mt-1">
+              {shown.map((a, i) => {
+                const soon = a.dueLabel.startsWith('Today') || a.dueLabel.startsWith('Tomorrow');
+                return (
+                  <li key={a.title + a.due + i} className="grid grid-cols-[112px_1fr] items-baseline gap-4 border-b border-line py-3 last:border-b-0 themed sm:grid-cols-[150px_1fr]">
+                    <p className={cx('font-ui text-sm font-bold tabular-nums', soon ? 'text-accent' : 'text-muted')}>{a.dueLabel}</p>
+                    <div className="min-w-0">
+                      <p className="font-medium text-ink">{a.title}</p>
+                      {a.course && <p className="mt-0.5 font-ui text-xs font-semibold text-muted">{a.course}</p>}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+            {assignments.length > 6 && (
+              <button type="button" onClick={() => setAll((v) => !v)} className="mt-3 font-ui text-sm font-semibold text-accent hover:underline">
+                {all ? 'Show fewer' : `Show ${plural(assignments.length - 6, 'more assignment')}`}
+              </button>
+            )}
+          </>
+        ) : (
+          <p className="mt-2 text-muted">Nothing due on Canvas in the next two weeks.</p>
+        )}
+      </div>
+      <div>
+        <h3 className="font-ui text-sm font-bold text-ink">Announcements, last 7 days</h3>
+        {!source?.configured ? (
+          <p className="mt-2 text-sm text-muted">Add a Canvas access token in Vercel as <code className="font-ui font-semibold text-ink">CANVAS_TOKEN</code> to see course announcements here.</p>
+        ) : !source.ok ? (
+          <p className="mt-2 text-sm text-warn">Canvas announcements could not be loaded{source.error === 'Token rejected' ? ': the access token was rejected' : ''}.</p>
+        ) : announcements.length ? (
           <ul className="mt-1">
-            {reply.emails.map((m, i) => (
-              <li key={i} className="border-b border-line py-2.5 last:border-b-0 themed">
-                <p className="flex justify-between gap-3 font-ui text-sm font-bold text-ink"><span className="truncate">{m.from}</span><span className="shrink-0 font-semibold text-muted">{m.time}</span></p>
-                <p className="truncate text-sm text-muted">{m.subject}</p>
+            {announcements.map((a, i) => (
+              <li key={a.posted + i} className="border-b border-line py-3.5 last:border-b-0 themed">
+                <p className="font-medium text-ink">
+                  {a.url ? <a href={a.url} target="_blank" rel="noreferrer" className="hover:text-accent hover:underline">{a.title}</a> : a.title}
+                </p>
+                <p className="mt-0.5 font-ui text-xs font-semibold text-muted">{[a.course, a.postedLabel].filter(Boolean).join(', ')}</p>
+                {a.excerpt && <p className="mt-1.5 text-sm text-muted">{a.excerpt}</p>}
               </li>
             ))}
           </ul>
-        </div>
+        ) : (
+          <p className="mt-2 text-muted">No announcements this week.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MailBucket({ section }: { section: MailSection }) {
+  const [open, setOpen] = useState(!section.folded);
+  const [all, setAll] = useState(false);
+  const shown = all ? section.emails : section.emails.slice(0, 5);
+  return (
+    <div className="border-t border-line pt-4 themed">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className={cx('font-ui text-sm font-bold', section.key === 'action' ? 'text-accent' : 'text-ink')}>{section.title}</h3>
+        {section.folded ? (
+          <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="font-ui text-xs font-semibold text-muted hover:text-ink">
+            {open ? 'Hide' : `Show ${section.emails.length}`}
+          </button>
+        ) : (
+          <span className="font-ui text-xs font-semibold text-muted">{section.emails.length}</span>
+        )}
+      </div>
+      {open && (
+        <>
+          <ul className="mt-1">
+            {shown.map((m, i) => (
+              <li key={i} className="grid grid-cols-[1fr_auto] gap-x-4 py-2">
+                <p className="flex min-w-0 items-center gap-2 font-ui text-sm font-bold text-ink">
+                  {m.unread && <span aria-label="Unread" className="size-1.5 shrink-0 rounded-full bg-accent" />}
+                  <span className="truncate">{m.from}</span>
+                </p>
+                <p className="font-ui text-xs font-semibold text-muted">{m.time}</p>
+                <p className={cx('col-span-2 truncate text-sm text-muted', m.unread && 'pl-3.5')}>{m.subject}</p>
+              </li>
+            ))}
+          </ul>
+          {section.emails.length > 5 && (
+            <button type="button" onClick={() => setAll((v) => !v)} className="mt-1 font-ui text-sm font-semibold text-accent hover:underline">
+              {all ? 'Show fewer' : `Show ${plural(section.emails.length - 5, 'more email')}`}
+            </button>
+          )}
+        </>
       )}
-      {!!counts.length && (
-        <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-line pt-3 font-ui text-xs font-semibold text-muted themed">
-          {counts.map((s) => <span key={s.key}>{s.title} {s.emails.length}</span>)}
-        </p>
-      )}
-    </Card>
+    </div>
+  );
+}
+
+function EmailSection({ email, source }: { email: Brief['email']; source?: Source }) {
+  if (!source?.configured) return <p className="text-muted">Gmail isn't connected, so there are no emails to sort.</p>;
+  if (!email || !email.sections.length) return <p className="text-muted">No new email in the last 24 hours.</p>;
+  return (
+    <div className="space-y-5">
+      {email.summary && <p className="max-w-[62ch] text-[17px] leading-relaxed text-ink">{email.summary}</p>}
+      <div className="grid gap-x-10 gap-y-5 md:grid-cols-2">
+        {email.sections.map((sec) => <MailBucket key={sec.key} section={sec} />)}
+      </div>
+    </div>
   );
 }
 
@@ -941,14 +1002,16 @@ export default function App() {
   const plan = useMemo(() => {
     const entries = data?.entries ?? [];
     const events = entries.filter((e) => e.kind === 'event');
-    const tasks = entries.filter((e) => e.kind !== 'event');
-    const focus = tasks.find((e) => e.overdue) ?? tasks.find((e) => e.time) ?? tasks[0] ?? null;
-    return { focus, events, tasks: tasks.filter((e) => e !== focus) };
+    // Canvas work lives in the School section, so the to-do list is Todoist and Trello. Overdue first.
+    const todos = entries.filter((e) => e.kind === 'task').sort((a, b) => Number(b.overdue) - Number(a.overdue));
+    return { todos, events };
   }, [data]);
 
+  const school: School = data?.school ?? { assignments: [], announcements: [] };
+  const doneCount = plan.todos.filter((t) => done.includes(entryKey(t))).length;
   const ctx: DayContext | null = data ? {
-    focus: plan.focus, events: plan.events, tasks: plan.tasks,
-    doneCount: plan.tasks.filter((t) => done.includes(entryKey(t))).length,
+    focus: plan.todos[0] ?? null, events: plan.events, tasks: plan.todos.slice(1),
+    doneCount: plan.todos.slice(1).filter((t) => done.includes(entryKey(t))).length,
     email: data.email ?? null, sources: data.sources ?? [], weather,
   } : null;
 
@@ -981,13 +1044,14 @@ export default function App() {
     if (!data) return '';
     const bits = [`Good ${part}, ${profile.name}.`];
     if (data.note) bits.push(data.note);
-    if (plan.focus) bits.push(`Your focus today is ${plan.focus.title}${plan.focus.time ? `, due at ${plan.focus.time}` : ''}.`);
+    if (plan.todos.length) bits.push(`On your to-do list: ${plan.todos.slice(0, 5).map((t) => t.title).join('; ')}${plan.todos.length > 5 ? `, and ${plural(plan.todos.length - 5, 'more')}` : ''}.`);
+    const dueSoon = school.assignments.filter((a) => a.dueLabel.startsWith('Today') || a.dueLabel.startsWith('Tomorrow'));
+    if (dueSoon.length) bits.push(`For school: ${dueSoon.map((a) => `${a.title}, due ${a.dueLabel.toLowerCase()}`).join('; ')}.`);
     if (plan.events.length) bits.push(`On your calendar: ${plan.events.map((e) => `${e.title}${e.time ? ` at ${e.time}` : ''}`).join('; ')}.`);
-    if (plan.tasks.length) bits.push(`Plus ${plural(plan.tasks.length, 'smaller task')}.`);
     if (data.email?.summary) bits.push(`In your inbox: ${data.email.summary}`);
     if (weather && weather !== 'error') bits.push(`It is ${weather.temp} degrees and ${(WEATHER_TEXT[weather.code] ?? 'mixed').toLowerCase()}, with a high of ${weather.high}.`);
     return bits.join(' ');
-  }, [data, plan, part, profile.name, weather]);
+  }, [data, plan, school, part, profile.name, weather]);
   const minutes = Math.max(1, Math.round(script.split(/\s+/).length / 160));
 
   if (!password) {
@@ -1014,7 +1078,7 @@ export default function App() {
               Good {part}, <span className="font-serif font-normal italic tracking-normal">{profile.name}.</span>
             </h1>
             <p className="mt-5 max-w-[56ch] text-lg text-muted">
-              This is today's brief: the one thing to get done, where your hours go, and the small tasks around them.
+              Today's brief: your to-do list, what's coming up for school, your meetings, and the emails that matter.
             </p>
             {brief.phase === 'ready' && (
               data?.status === 'model_error'
@@ -1050,19 +1114,24 @@ export default function App() {
             <>
               <AudioBrief script={script} minutes={minutes} />
 
-              <section aria-labelledby="focus-title">
-                <SectionHead id="focus-title" title="Your focus" />
-                <FocusCard entry={plan.focus} saved={!!plan.focus && savedKeys.includes(entryKey(plan.focus))} onSave={() => plan.focus && toggleSave(plan.focus)} />
+              <section aria-labelledby="todo" className="scroll-mt-24">
+                <SectionHead id="todo" title="To-do list" aside={plan.todos.length ? `${doneCount} of ${plan.todos.length} done` : undefined} />
+                <TodoList tasks={plan.todos} done={done} toggleDone={toggleDone} savedKeys={savedKeys} toggleSave={toggleSave} />
+              </section>
+
+              <section aria-labelledby="school" className="scroll-mt-24">
+                <SectionHead id="school" title="School" aside={school.assignments.length ? plural(school.assignments.length, 'assignment') : undefined} />
+                <SchoolSection school={school} source={data?.sources.find((x) => x.name === 'Canvas announcements')} />
               </section>
 
               <section aria-labelledby="rhythm" className="scroll-mt-24">
-                <SectionHead id="rhythm" title="Today's rhythm" aside={plan.events.length ? plural(plan.events.length, 'event') : undefined} />
+                <SectionHead id="rhythm" title="Today's rhythm" aside={plan.events.length ? plural(plan.events.length, 'meeting') : undefined} />
                 <Rhythm events={plan.events} savedKeys={savedKeys} toggleSave={toggleSave} />
               </section>
 
-              <section aria-labelledby="wins" className="scroll-mt-24">
-                <SectionHead id="wins" title="Small wins" aside={plan.tasks.length ? `${ctx?.doneCount ?? 0} of ${plan.tasks.length} done` : undefined} />
-                <SmallWins tasks={plan.tasks} done={done} toggleDone={toggleDone} savedKeys={savedKeys} toggleSave={toggleSave} />
+              <section aria-labelledby="mail" className="scroll-mt-24">
+                <SectionHead id="mail" title="Important emails" aside="Last 24 hours" />
+                <EmailSection email={data?.email ?? null} source={data?.sources.find((x) => x.name === 'Gmail')} />
               </section>
             </>
           )}
@@ -1081,7 +1150,6 @@ export default function App() {
         {/* ---------- Muse and context ---------- */}
         <aside className="min-w-0 space-y-5 lg:sticky lg:top-24 lg:self-start" aria-label="Your muse and insights">
           <MusePanel museId={profile.muse} setMuse={(m) => setProfile((p) => ({ ...p, muse: m }))} ctx={ctx} />
-          {data && <InboxCard email={data.email ?? null} />}
           <SavedCard items={saved} remove={removeSaved} />
           {data && <SourcesCard sources={data.sources} />}
         </aside>

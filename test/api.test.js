@@ -13,6 +13,7 @@ function fakeRes() {
 }
 const post = (body) => ({ method: 'POST', body });
 const SOURCES = [{ name: 'Todoist', configured: true, ok: true }];
+const NO_SCHOOL = { assignments: [], announcements: [] };
 const item = (id, title, extra = {}) => ({ id, title, source: 'Todoist', group: 'anytime', time: null, start: null, overdue: false, ...extra });
 
 function setup({ items = [item('td1', 'Write essay')], emails, ask, gather, env = { APP_PASSWORD: 'pw', OPENROUTER_API_KEY: 'k' } } = {}) {
@@ -102,7 +103,7 @@ test('briefing: string body is parsed', async () => {
 test('briefing: no items gives empty without calling the model', async () => {
   const { handler, calls } = setup({ items: [] });
   const res = await run(handler, { password: 'pw', question: 'q' });
-  assert.deepEqual(res.body, { status: 'empty', message: 'Nothing due or scheduled today.', sources: SOURCES });
+  assert.deepEqual(res.body, { status: 'empty', message: 'Nothing due or scheduled today.', sources: SOURCES, school: NO_SCHOOL });
   assert.equal(res.code, 200);
   assert.equal(calls.ask, 0);
 });
@@ -110,7 +111,7 @@ test('briefing: no items gives empty without calling the model', async () => {
 test('briefing: off-topic returns the note', async () => {
   const { handler } = setup({ ask: async () => JSON.stringify({ offTopic: true, note: 'Ask about today.' }) });
   const res = await run(handler, { password: 'pw', question: 'weather?' });
-  assert.deepEqual(res.body, { status: 'offtopic', message: 'Ask about today.', sources: SOURCES });
+  assert.deepEqual(res.body, { status: 'offtopic', message: 'Ask about today.', sources: SOURCES, school: NO_SCHOOL });
 });
 
 test('briefing: off-topic with an empty note uses the default message', async () => {
@@ -202,24 +203,24 @@ test('briefing: email-only day still asks the model and returns the summary', as
   const { handler, calls } = setup({
     items: [],
     emails: [email('em1', 'Memo feedback')],
-    ask: async () => JSON.stringify({ offTopic: false, filtered: true, note: '', entries: [], email: { summary: 'Lee wants the memo.', replyIds: ['em1'] } }),
+    ask: async () => JSON.stringify({ offTopic: false, filtered: true, note: '', entries: [], email: { summary: 'Lee wants the memo.', sections: { em1: 'action' } } }),
   });
   const res = await run(handler, { password: 'pw', question: 'Summarize my emails' });
   assert.equal(res.body.status, 'ok');
   assert.deepEqual(res.body.entries, []);
   assert.equal(res.body.email.summary, 'Lee wants the memo.');
-  assert.deepEqual(res.body.email.sections, [{ key: 'reply', title: 'Needs a reply', folded: false, emails: [line('Memo feedback')] }]);
+  assert.deepEqual(res.body.email.sections, [{ key: 'action', title: 'Action items', folded: false, emails: [line('Memo feedback')] }]);
   assert.equal(calls.gather, 1);
 });
 
-test('briefing: model failure still sorts the emails by Gmail tab', async (t) => {
+test('briefing: model failure still splits real mail from spam', async (t) => {
   quiet(t);
   const { handler } = setup({ emails: [email('em1', 'Memo feedback'), email('em2', 'Sale', 'promotions')], ask: async () => { throw new Error('Model HTTP 500'); } });
   const res = await run(handler, { password: 'pw', question: 'q' });
   assert.equal(res.body.status, 'model_error');
   assert.deepEqual(res.body.email, { summary: '', sections: [
-    { key: 'primary', title: 'Primary', folded: false, emails: [line('Memo feedback')] },
-    { key: 'promotions', title: 'Promotions', folded: true, emails: [line('Sale')] },
+    { key: 'other', title: 'Other', folded: false, emails: [line('Memo feedback')] },
+    { key: 'spam', title: 'Spam and irrelevant', folded: true, emails: [line('Sale')] },
   ] });
 });
 
@@ -239,5 +240,20 @@ test('briefing: only promotions and nothing due skips the model', async () => {
   const res = await run(handler, { password: 'pw', question: 'q' });
   assert.equal(res.body.status, 'ok');
   assert.equal(calls.ask, 0);
-  assert.deepEqual(res.body.email.sections.map((s) => s.key), ['promotions']);
+  assert.deepEqual(res.body.email.sections.map((s) => s.key), ['spam']);
+});
+
+test('briefing: the School list rides along on every status', async (t) => {
+  quiet(t);
+  const school = { assignments: [{ title: 'Essay', course: 'OIM3690', due: '2026-12-08T04:59:00.000Z', dueLabel: 'Mon, Dec 7, 11:59 PM', allDay: false }], announcements: [] };
+  const withSchool = (items) => async () => ({ items, emails: [], sources: SOURCES, school });
+  const empty = await run(setup({ gather: withSchool([]) }).handler, { password: 'pw', question: 'q' });
+  assert.equal(empty.body.status, 'empty');
+  assert.deepEqual(empty.body.school, school);
+  const ok = await run(setup({ gather: withSchool([item('td1', 'Write essay')]) }).handler, { password: 'pw', question: 'q' });
+  assert.equal(ok.body.status, 'ok');
+  assert.deepEqual(ok.body.school, school);
+  const failed = await run(setup({ gather: withSchool([item('td1', 'Write essay')]), ask: async () => { throw new Error('x'); } }).handler, { password: 'pw', question: 'q' });
+  assert.equal(failed.body.status, 'model_error');
+  assert.deepEqual(failed.body.school, school);
 });

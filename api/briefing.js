@@ -19,9 +19,9 @@ export function makeBriefingHandler({ gather, ask, env, now }) {
 
     try {
       const when = now();
-      const { items, emails = [], sources } = await gather(env, when);
+      const { items, emails = [], sources, school = { assignments: [], announcements: [] } } = await gather(env, when);
       if (!items.length && !emails.length) {
-        return res.status(200).json({ status: 'empty', message: 'Nothing due or scheduled today.', sources });
+        return res.status(200).json({ status: 'empty', message: 'Nothing due or scheduled today.', sources, school });
       }
       const fallback = () => res.status(200).json({
         status: 'model_error',
@@ -29,11 +29,12 @@ export function makeBriefingHandler({ gather, ask, env, now }) {
         entries: rawEntries(items),
         email: rawEmails(emails),
         sources,
+        school,
       });
       if (!env.OPENROUTER_API_KEY) return fallback();
-      // Only folded tabs (Promotions, Social, Forums) and nothing due: no model needed.
+      // Only spam tabs (Promotions, Social, Forums) and nothing due: no model needed.
       if (!items.length && !emails.some(forModel)) {
-        return res.status(200).json({ status: 'ok', note: '', entries: [], email: rawEmails(emails), sources });
+        return res.status(200).json({ status: 'ok', note: '', entries: [], email: rawEmails(emails), sources, school });
       }
 
       let reply;
@@ -44,9 +45,9 @@ export function makeBriefingHandler({ gather, ask, env, now }) {
         console.error('briefing: model failed:', err.message);
         return fallback();
       }
-      if (reply.offTopic) return res.status(200).json({ status: 'offtopic', message: reply.note || 'I only answer questions about your day.', sources });
+      if (reply.offTopic) return res.status(200).json({ status: 'offtopic', message: reply.note || 'I only answer questions about your day.', sources, school });
       if (!reply.entries.length && !(reply.email && reply.email.summary)) return fallback();
-      return res.status(200).json({ status: 'ok', note: reply.note, entries: reply.entries, email: reply.email, sources });
+      return res.status(200).json({ status: 'ok', note: reply.note, entries: reply.entries, email: reply.email, sources, school });
     } catch (err) {
       console.error('briefing: unexpected error:', err.message);
       return res.status(500).json({ error: "Couldn't build today's briefing." });

@@ -1,6 +1,6 @@
 # Daily Briefing Hub
 
-A personal page with tabbed links (School, Jobs, Creative, Business) and a password gate. Once signed in, I click Ask and it pulls today's tasks and events from Todoist, Trello, Canvas and my calendars into one list. Static page plus Vercel Node functions. Nothing is stored.
+A personal page with a live clock, today's date and the local weather, plus a password gate. Once signed in, I click Ask and it pulls today's tasks, events and email from Todoist, Trello, Canvas, my calendars and Gmail into one organized briefing. Static page plus Vercel Node functions. Nothing is stored.
 
 Live: https://ishan-briefing-hub.vercel.app
 
@@ -43,6 +43,4 @@ Outlook is optional. If it isn't connected, school meetings are left out.
 
 Gmail is optional too. The hub reads every inbox tab (Primary, Promotions, Social, Updates) from the last 24 hours, up to 50 emails, read-only, and sends only the sender, subject and the first 200 characters of each email to the model. Delete the app password in Google to cut off access at any time.
 
-## Change the links
-
-Edit `js/links.js`. Each tab is a list of `{ label, url }` entries.
+Weather comes from Open-Meteo (free, no key). The browser asks once for your location; if you decline, it shows Wellesley, MA. Place names come from BigDataCloud's free reverse geocoder. Both calls run in the browser, not on the server.

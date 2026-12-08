@@ -4,23 +4,28 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Daily Briefing Hub</title>
-  <meta name="description" content="One page for my links, and one answer to: what do I have to do today?">
+  <meta name="description" content="One answer to: what do I have to do today?">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <main>
-    <p class="dateline" id="today"></p>
     <h1 id="greeting">Daily Briefing Hub</h1>
-    <p class="lede">Your links, and one answer to the question you ask every morning.</p>
 
-    <section aria-labelledby="links-title">
-      <h2 id="links-title">Links</h2>
-      <div id="tabs" role="tablist" aria-label="Link groups" class="tabbar"></div>
-      <ul id="links" role="tabpanel" class="panel rows links"></ul>
+    <section id="now" class="hero" data-sky="day" aria-label="Time and weather">
+      <div class="clock">
+        <p class="clock-face"><span id="clock-time">--:--</span><span id="clock-ampm" class="ampm"></span></p>
+        <p id="today" class="today"></p>
+      </div>
+      <div class="weather">
+        <p id="place" class="place"></p>
+        <p id="temp" class="temp">--°</p>
+        <p id="cond" class="cond"></p>
+        <p id="hilo" class="hilo"></p>
+      </div>
     </section>
 
     <section id="gate">
-      <h2>Briefing</h2>
+      <h2><span class="icon icon-briefing" aria-hidden="true">✦</span>Briefing</h2>
       <form id="login-form" class="row">
         <label for="password" class="sr">Password</label>
         <input id="password" type="password" autocomplete="current-password" placeholder="Password">
@@ -34,7 +39,6 @@
       <a href="https://github.com/ishandhodu/daily-briefing-hub">Source on GitHub</a>
     </footer>
   </main>
-  <script src="js/links.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

@@ -9,6 +9,14 @@
   // token is no longer current is stale and ignored.
   var token = 0;
 
+  // A heading with a colored icon square, like the Settings app.
+  function heading(text, icon, glyph) {
+    var h = el('h2');
+    h.appendChild(el('span', 'icon icon-' + icon, glyph)).setAttribute('aria-hidden', 'true');
+    h.appendChild(document.createTextNode(text));
+    return h;
+  }
+
   function el(tag, cls, text) {
     var e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -16,51 +24,81 @@
     return e;
   }
 
-  var now = new Date();
-  $('today').textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-  var hour = now.getHours();
-  $('greeting').textContent = (hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening') + ', Ishan';
-
-  // ---- Tabs ----
-  var names = Object.keys(window.HUB_LINKS || {});
-  var tabButtons = [];
-  function selectTab(i, focus) {
-    tabButtons.forEach(function (b, j) {
-      b.setAttribute('aria-selected', j === i ? 'true' : 'false');
-      b.tabIndex = j === i ? 0 : -1;
-    });
-    var list = $('links');
-    list.textContent = '';
-    list.setAttribute('aria-labelledby', 'tab-' + i);
-    window.HUB_LINKS[names[i]].forEach(function (l) {
-      var li = el('li');
-      var a = el('a', null, l.label);
-      a.href = l.url;
-      a.target = '_blank';
-      a.rel = 'noopener';
-      li.appendChild(a);
-      list.appendChild(li);
-    });
-    if (focus) tabButtons[i].focus();
+  // ---- Clock ----
+  // The sky behind the clock follows the hour: dawn, day, dusk, night.
+  function skyFor(h) {
+    if (h >= 5 && h < 8) return 'dawn';
+    if (h >= 8 && h < 17) return 'day';
+    if (h >= 17 && h < 20) return 'dusk';
+    return 'night';
   }
-  names.forEach(function (n, i) {
-    var b = el('button', null, n);
-    b.type = 'button';
-    b.id = 'tab-' + i;
-    b.setAttribute('role', 'tab');
-    b.addEventListener('click', function () { selectTab(i); });
-    b.addEventListener('keydown', function (e) {
-      var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-      if (e.key === 'Home') d = -i;
-      if (e.key === 'End') d = names.length - 1 - i;
-      if (!d) return;
-      e.preventDefault();
-      selectTab((i + d + names.length) % names.length, true);
+  function tick() {
+    var now = new Date();
+    var parts = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).split(' ');
+    $('clock-time').textContent = parts[0];
+    $('clock-ampm').textContent = parts[1] || '';
+    $('today').textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+    var h = now.getHours();
+    $('greeting').textContent = (h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening') + ', Ishan';
+    $('now').setAttribute('data-sky', skyFor(h));
+  }
+  tick();
+  // Re-sync to the top of each second so the minute flips on time.
+  setTimeout(function () { tick(); setInterval(tick, 1000); }, 1000 - (Date.now() % 1000));
+
+  // ---- Weather ----
+  // Babson College, used until (or unless) the browser shares a location.
+  var HOME = { lat: 42.2968, lon: -71.2662, place: 'Wellesley, MA' };
+  var WEATHER = {
+    0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Cloudy',
+    45: 'Fog', 48: 'Fog',
+    51: 'Drizzle', 53: 'Drizzle', 55: 'Drizzle', 56: 'Freezing drizzle', 57: 'Freezing drizzle',
+    61: 'Light rain', 63: 'Rain', 65: 'Heavy rain', 66: 'Freezing rain', 67: 'Freezing rain',
+    71: 'Light snow', 73: 'Snow', 75: 'Heavy snow', 77: 'Snow grains',
+    80: 'Showers', 81: 'Showers', 82: 'Heavy showers', 85: 'Snow showers', 86: 'Snow showers',
+    95: 'Thunderstorm', 96: 'Thunderstorm', 99: 'Thunderstorm'
+  };
+  var weatherReq = 0;
+  var spot = HOME;
+  function loadWeather(lat, lon, place) {
+    var r = ++weatherReq;
+    spot = { lat: lat, lon: lon, place: place };
+    $('place').textContent = place;
+    var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat.toFixed(3) + '&longitude=' + lon.toFixed(3) +
+      '&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min' +
+      '&temperature_unit=fahrenheit&timezone=auto&forecast_days=1';
+    fetch(url).then(function (res) {
+      if (!res.ok) throw new Error('weather');
+      return res.json();
+    }).then(function (w) {
+      if (r !== weatherReq) return;
+      $('temp').textContent = Math.round(w.current.temperature_2m) + '°';
+      $('cond').textContent = WEATHER[w.current.weather_code] || '';
+      $('hilo').textContent = 'H:' + Math.round(w.daily.temperature_2m_max[0]) + '°  L:' + Math.round(w.daily.temperature_2m_min[0]) + '°';
+    }).catch(function () {
+      if (r !== weatherReq) return;
+      $('temp').textContent = '--°';
+      $('cond').textContent = 'Weather unavailable';
+      $('hilo').textContent = '';
     });
-    tabButtons.push(b);
-    $('tabs').appendChild(b);
-  });
-  if (names.length) selectTab(0);
+  }
+  loadWeather(HOME.lat, HOME.lon, HOME.place);
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      var lat = pos.coords.latitude;
+      var lon = pos.coords.longitude;
+      fetch('https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=en&latitude=' + lat.toFixed(3) + '&longitude=' + lon.toFixed(3))
+        .then(function (res) { return res.ok ? res.json() : {}; })
+        .catch(function () { return {}; })
+        .then(function (g) {
+          var city = g.city || g.locality || '';
+          var region = (g.principalSubdivisionCode || '').split('-')[1] || g.countryName || '';
+          loadWeather(lat, lon, city ? city + (region ? ', ' + region : '') : 'Current location');
+        });
+    }, function () { /* declined or unavailable: keep Wellesley */ }, { timeout: 10000, maximumAge: 30 * 60 * 1000 });
+  }
+  // Refresh every 30 minutes while the tab is visible.
+  setInterval(function () { if (!document.hidden) loadWeather(spot.lat, spot.lon, spot.place); }, 30 * 60 * 1000);
 
   // ---- Auth ----
   function setLoginMsg(t) { $('login-msg').textContent = t || ''; }
@@ -78,7 +116,7 @@
     if ($('ask')) return;
     var s = el('section');
     s.id = 'ask';
-    s.appendChild(el('h2', null, 'Briefing'));
+    s.appendChild(heading('Briefing', 'briefing', '✦'));
     var form = el('form', 'row');
     form.id = 'ask-form';
     var label = el('label', 'sr', 'Question');
@@ -283,18 +321,18 @@
 
   function daySection(out, entries) {
     if (!entries || !entries.length) return;
-    out.appendChild(el('h2', null, 'Your day'));
+    out.appendChild(heading('Your day', 'day', String(new Date().getDate())));
     GROUPS.forEach(function (g) {
       var rows = entries.filter(function (e) { return e.group === g[0]; });
       if (!rows.length) return;
-      out.appendChild(el('p', 'group-title', g[1]));
+      out.appendChild(el('p', 'group-title tint-' + g[0], g[1]));
       out.appendChild(list(rows, entryNode));
     });
   }
 
   function emailSection(out, email) {
     if (!email || !email.sections || !email.sections.length) return;
-    out.appendChild(el('h2', null, 'Email'));
+    out.appendChild(heading('Email', 'mail', '✉'));
     if (email.summary) out.appendChild(el('p', 'summary', email.summary));
     email.sections.forEach(function (s) {
       var n = s.emails.length;
@@ -312,7 +350,7 @@
         out.appendChild(d);
         return;
       }
-      out.appendChild(el('p', 'group-title', s.title + ' (' + n + ')'));
+      out.appendChild(el('p', 'group-title tint-' + s.key, s.title + ' (' + n + ')'));
       out.appendChild(list(s.emails, mailNode));
     });
   }

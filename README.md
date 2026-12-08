@@ -50,15 +50,18 @@ Weather comes from Open-Meteo (free, no key). The browser asks once for your loc
 
 ## Interface
 
+After signing in, VEX waits on one button, **What do I have to do today?**, and only then gathers the brief. That keeps a demo on cue.
+
 The front end lives in `src/App.tsx` and `src/index.css`. It has no component or icon libraries: icons are inline SVG and fonts are Manrope, DM Sans and Playfair Display from Google Fonts.
 
 - **Three designs**, switched from the top bar: Focus (warm neutral, violet), Editorial (cream, red-orange, serif, sharp corners) and Night (charcoal, lavender). Each is a set of CSS variables on `html[data-theme]`.
 - **Audio brief**: the play button reads the brief aloud with the browser's built-in speech synthesis.
+- **Sources** shows a plain reason for any source that failed, such as a calendar link that opens a web page instead of a feed. The same reason is written to the Vercel logs, never with the link or key.
 - **To-do list**: today's Todoist and Trello items, overdue first. Tick them off as you go.
 - **Projects in progress**: every open card in the list with "in progress" in its name on the Trello board with "dxdus" in its name, with due date, labels, checklist progress and the start of the description. Set `TRELLO_PROJECT_BOARD` or `TRELLO_PROJECT_LIST` to point it at a different board or list.
 - **School**: every Canvas assignment due in the next two weeks, from the calendar feed, plus course announcements from the last 7 days read from each course's announcement feed (`CANVAS_ANNOUNCEMENT_FEEDS`). No Canvas access token is needed.
 - **Today's rhythm**: meetings from the Gmail calendar (ishandh8@gmail.com, `GCAL_PERSONAL_ICS_URL`) and the Babson calendar (idhodapkar1@babson.edu, `OUTLOOK_ICS_URL`).
-- **Important emails**: the model sorts Primary and Updates mail into Action items, Job related, Finances and Other. Gmail's Promotions, Social and Forums tabs go straight to a folded Spam and irrelevant bucket without being sent to the model.
+- **Important emails**: four cards: Action items, Job alerts, Finance, and Spam and irrelevant (folded). The model sorts Primary and Updates mail; Gmail's Promotions, Social and Forums tabs go straight to spam without being sent to the model.
 - **Your guide**: pick one of 12 pixel avatars (in `public/avatars/`). Each one reads the same day differently, for example Scarlet points at emails that need a reply and Grub at overdue work.
 - Bookmarked items show under **Saved for today**.
 

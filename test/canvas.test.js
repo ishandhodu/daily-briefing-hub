@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { splitCourse, parseUpcoming, fetchCanvas, fetchCanvasAnnouncements, canvasBase } from '../lib/sources/canvas.js';
+import { splitCourse, parseUpcoming, fetchCanvas, fetchCanvasAnnouncements, feedUrls, courseFromFeedTitle } from '../lib/sources/canvas.js';
 import { todayBounds } from '../lib/today.js';
 
 // Saturday Dec 5, 2026, 10:00 AM in New York.
@@ -56,63 +56,78 @@ test('fetchCanvas reads the feed once for today and for the School list', async 
   assert.equal(down.error, 'HTTP 404');
 });
 
-test('canvasBase only accepts an https host', () => {
-  assert.equal(canvasBase('webcal://babson.instructure.com/feeds/calendars/user_1.ics'), 'https://babson.instructure.com');
-  assert.equal(canvasBase('http://babson.instructure.com/x.ics'), null);
-  assert.equal(canvasBase('not a url'), null);
-});
+const FEED_A = 'https://babson.instructure.com/feeds/announcements/enrollment_abc.atom';
+const FEED_B = 'https://babson.instructure.com/feeds/announcements/enrollment_def.atom';
+const atom = (title, entries) => `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>${title}</title>
+  <link href="https://babson.instructure.com/courses/1/announcements"/>
+  ${entries.map((e) => `<entry>
+    <title>${e.title}</title>
+    <published>${e.at}</published>
+    <updated>${e.at}</updated>
+    <link rel="alternate" href="${e.href}"/>
+    <content type="html">${e.content}</content>
+  </entry>`).join('\n')}
+</feed>`;
 
-function canvasApi({ courses = [{ id: 1, course_code: 'OIM3690' }, { id: 2, name: 'Finance', access_restricted_by_date: true }], list, status = 200 } = {}) {
+const FEEDS = {
+  [FEED_A]: atom('OIM3690-01: Announcements Feed', [
+    { title: 'Room change', at: '2026-12-03T14:00:00Z', href: 'https://babson.instructure.com/courses/1/discussion_topics/9', content: '&lt;p&gt;We meet in &lt;b&gt;Olin 120&lt;/b&gt;&amp;nbsp;today.&lt;/p&gt;' },
+    { title: 'Way back', at: '2026-11-20T14:00:00Z', href: 'https://babson.instructure.com/x', content: 'old' },
+  ]),
+  [FEED_B]: atom('Corporate Finance Announcements Feed', [
+    { title: 'Grades &amp; feedback posted', at: '2026-12-05T13:30:00Z', href: 'javascript:alert(1)', content: 'x'.repeat(300) },
+  ]),
+};
+const feedFetch = (overrides = {}) => {
   const calls = [];
-  const f = async (url, opts) => {
-    calls.push({ url: String(url), auth: opts?.headers?.Authorization });
-    if (status !== 200) return { ok: false, status, json: async () => ({}) };
-    const body = String(url).includes('/courses') ? courses : list;
-    return { ok: true, status: 200, json: async () => body };
+  const f = async (url) => {
+    calls.push(String(url));
+    if (overrides[url]) return overrides[url]();
+    return { ok: true, status: 200, text: async () => FEEDS[url] };
   };
   f.calls = calls;
   return f;
-}
+};
 
-const ICS = 'https://babson.instructure.com/feeds/calendars/user_1.ics';
+test('feedUrls splits on commas, spaces and new lines and keeps only https links', () => {
+  assert.deepEqual(feedUrls(` ${FEED_A},\n${FEED_B}  http://bad.example/x not-a-url `), [FEED_A, FEED_B]);
+  assert.deepEqual(feedUrls(undefined), []);
+});
 
-test('announcements come from active courses, newest first, with plain-text excerpts', async () => {
-  const f = canvasApi({ list: [
-    { title: 'Room change', posted_at: '2026-12-03T14:00:00Z', context_code: 'course_1', message: '<p>We meet in <b>Olin 120</b>&nbsp;today.</p>', html_url: 'https://babson.instructure.com/courses/1/discussion_topics/9' },
-    { title: 'Grades posted', posted_at: '2026-12-05T13:30:00Z', context_code: 'course_1', message: 'x'.repeat(300), html_url: 'javascript:alert(1)' },
-  ] });
-  const r = await fetchCanvasAnnouncements('tok', ICS, NOW, f);
+test('courseFromFeedTitle drops the "Announcements Feed" ending', () => {
+  assert.equal(courseFromFeedTitle('OIM3690-01: Announcements Feed'), 'OIM3690-01');
+  assert.equal(courseFromFeedTitle('Corporate Finance Announcements Feed'), 'Corporate Finance');
+  assert.equal(courseFromFeedTitle('Announcements Feed'), null);
+});
+
+test('announcements merge every course feed, last 7 days only, newest first, as plain text', async () => {
+  const f = feedFetch();
+  const r = await fetchCanvasAnnouncements(`${FEED_A},${FEED_B}`, NOW, f);
   assert.equal(r.ok, true);
   assert.deepEqual(r.announcements.map((a) => [a.title, a.course, a.postedLabel]), [
-    ['Grades posted', 'OIM3690', 'Today, 8:30 AM'],
-    ['Room change', 'OIM3690', 'Thu, Dec 3, 9:00 AM'],
+    ['Grades & feedback posted', 'Corporate Finance', 'Today, 8:30 AM'],
+    ['Room change', 'OIM3690-01', 'Thu, Dec 3, 9:00 AM'],
   ]);
   assert.equal(r.announcements[1].excerpt, 'We meet in Olin 120 today.');
   assert.equal(r.announcements[0].excerpt.length, 160);
-  assert.equal(r.announcements[0].url, null, 'links must stay on the Canvas host');
+  assert.equal(r.announcements[0].url, null, 'links must stay on the Canvas site');
   assert.equal(r.announcements[1].url, 'https://babson.instructure.com/courses/1/discussion_topics/9');
-  assert.equal(f.calls[0].auth, 'Bearer tok');
-  assert.match(f.calls[1].url, /context_codes\[\]=course_1&start_date=2026-11-28&end_date=2026-12-06/);
-  assert.doesNotMatch(f.calls[1].url, /course_2/);
+  assert.deepEqual(f.calls, [FEED_A, FEED_B]);
 });
 
-test('announcements need both a token and the Canvas feed URL', async () => {
-  const f = canvasApi();
-  assert.equal((await fetchCanvasAnnouncements('', ICS, NOW, f)).configured, false);
-  assert.equal((await fetchCanvasAnnouncements('tok', '', NOW, f)).configured, false);
+test('no feed links means announcements are not set up and nothing is fetched', async () => {
+  const f = feedFetch();
+  assert.equal((await fetchCanvasAnnouncements('', NOW, f)).configured, false);
   assert.equal(f.calls.length, 0);
 });
 
-test('a rejected token or network failure is reported, never thrown', async () => {
-  assert.equal((await fetchCanvasAnnouncements('bad', ICS, NOW, canvasApi({ status: 401 }))).error, 'Token rejected');
-  assert.equal((await fetchCanvasAnnouncements('tok', ICS, NOW, canvasApi({ status: 503 }))).error, 'HTTP 503');
-  const r = await fetchCanvasAnnouncements('tok', ICS, NOW, async () => { throw new Error('ECONNRESET tok'); });
-  assert.deepEqual(r, { name: 'Canvas announcements', configured: true, ok: false, items: [], announcements: [], error: 'Network error' });
-});
-
-test('no active courses means no announcements call', async () => {
-  const f = canvasApi({ courses: [] });
-  const r = await fetchCanvasAnnouncements('tok', ICS, NOW, f);
-  assert.deepEqual(r.announcements, []);
-  assert.equal(f.calls.length, 1);
+test('one broken feed keeps the others and reports the failure without leaking the link', async () => {
+  const r = await fetchCanvasAnnouncements(`${FEED_A} ${FEED_B}`, NOW, feedFetch({ [FEED_B]: async () => { throw new Error(`ECONNRESET ${FEED_B}`); } }));
+  assert.equal(r.ok, false);
+  assert.equal(r.error, '1 of 2 course feeds could not be read');
+  assert.deepEqual(r.announcements.map((a) => a.title), ['Room change']);
+  const gone = await fetchCanvasAnnouncements(FEED_A, NOW, feedFetch({ [FEED_A]: async () => ({ ok: false, status: 404 }) }));
+  assert.deepEqual([gone.ok, gone.announcements.length], [false, 0]);
 });

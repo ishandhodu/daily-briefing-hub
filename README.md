@@ -35,7 +35,7 @@ Set these in `.env` locally and in Vercel for the deployed site.
 | `TRELLO_KEY` | trello.com/power-ups/admin |
 | `TRELLO_TOKEN` | trello.com/power-ups/admin |
 | `CANVAS_ICS_URL` | Canvas: Calendar -> Calendar Feed |
-| `CANVAS_TOKEN` | Optional, for course announcements. Canvas: Account -> Settings -> New Access Token |
+| `CANVAS_ANNOUNCEMENT_FEEDS` | Optional, for course announcements. In each Canvas course: Announcements -> RSS Feed. Copy each link, separated by commas |
 | `GCAL_PERSONAL_ICS_URL` | Google Calendar settings -> Secret address in iCal format |
 | `GCAL_BUSINESS_ICS_URL` | Google Calendar settings -> Secret address in iCal format |
 | `OUTLOOK_ICS_URL` | Outlook: Settings -> Calendar -> Shared calendars -> Publish, ICS link |
@@ -55,10 +55,10 @@ The front end lives in `src/App.tsx` and `src/index.css`. It has no component or
 - **Three designs**, switched from the top bar: Focus (warm neutral, violet), Editorial (cream, red-orange, serif, sharp corners) and Night (charcoal, lavender). Each is a set of CSS variables on `html[data-theme]`.
 - **Audio brief**: the play button reads the brief aloud with the browser's built-in speech synthesis.
 - **To-do list**: today's Todoist and Trello items, overdue first. Tick them off as you go.
-- **School**: every Canvas assignment due in the next two weeks, from the calendar feed, plus course announcements from the last 7 days when `CANVAS_TOKEN` is set (read-only API calls).
+- **School**: every Canvas assignment due in the next two weeks, from the calendar feed, plus course announcements from the last 7 days read from each course's announcement feed (`CANVAS_ANNOUNCEMENT_FEEDS`). No Canvas access token is needed.
 - **Today's rhythm**: meetings from the Gmail calendar (ishandh8@gmail.com, `GCAL_PERSONAL_ICS_URL`) and the Babson calendar (idhodapkar1@babson.edu, `OUTLOOK_ICS_URL`).
 - **Important emails**: the model sorts Primary and Updates mail into Action items, Job related, Finances and Other. Gmail's Promotions, Social and Forums tabs go straight to a folded Spam and irrelevant bucket without being sent to the model.
-- **Your muse**: pick one of 12 pixel avatars (in `public/avatars/`). Each one reads the same day differently, for example Scarlet points at emails that need a reply and Grub at overdue work.
+- **Your guide**: pick one of 12 pixel avatars (in `public/avatars/`). Each one reads the same day differently, for example Scarlet points at emails that need a reply and Grub at overdue work.
 - Bookmarked items show under **Saved for today**.
 
-Theme, name, muse, ticks and saved items stay in this browser only (localStorage), and ticks and saves reset each day. The password is kept in sessionStorage for the tab. No email content is stored.
+Theme, name, guide, ticks and saved items stay in this browser only (localStorage), and ticks and saves reset each day. The password is kept in sessionStorage for the tab. No email content is stored.

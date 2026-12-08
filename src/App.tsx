@@ -709,7 +709,7 @@ function MusePanel({ museId, setMuse, ctx }: { museId: MuseId; setMuse: (id: Mus
           <img src={`/avatars/${muse.id}.png`} alt="" className="pixel size-11 object-contain" />
         </div>
         <div>
-          <p className="font-ui text-xs font-bold text-accent">Your muse</p>
+          <p className="font-ui text-xs font-bold text-accent">Your guide</p>
           <p className="head text-xl text-ink">{muse.name}</p>
           <p className="font-ui text-xs font-semibold text-muted">{muse.role}</p>
         </div>
@@ -724,7 +724,7 @@ function MusePanel({ museId, setMuse, ctx }: { museId: MuseId; setMuse: (id: Mus
           <><div className="skeleton h-5 w-3/4" /><div className="skeleton mt-3 h-4 w-full" /></>
         )}
       </div>
-      <div role="radiogroup" aria-label="Choose a muse" className="mt-6 grid grid-cols-6 gap-1.5">
+      <div role="radiogroup" aria-label="Choose a guide" className="mt-6 grid grid-cols-6 gap-1.5">
         {MUSES.map((m) => (
           <button key={m.id} type="button" role="radio" aria-checked={m.id === museId} onClick={() => setMuse(m.id)}
             title={`${m.name}, ${m.role}`} aria-label={`${m.name}, ${m.role}`}
@@ -775,9 +775,9 @@ function SchoolSection({ school, source }: { school: School; source?: Source }) 
       <div>
         <h3 className="font-ui text-sm font-bold text-ink">Announcements, last 7 days</h3>
         {!source?.configured ? (
-          <p className="mt-2 text-sm text-muted">Add a Canvas access token in Vercel as <code className="font-ui font-semibold text-ink">CANVAS_TOKEN</code> to see course announcements here.</p>
-        ) : !source.ok ? (
-          <p className="mt-2 text-sm text-warn">Canvas announcements could not be loaded{source.error === 'Token rejected' ? ': the access token was rejected' : ''}.</p>
+          <p className="mt-2 text-sm text-muted">To see announcements, copy each course's RSS feed link from its Announcements page into Vercel as <code className="font-ui font-semibold text-ink">CANVAS_ANNOUNCEMENT_FEEDS</code>, separated by commas.</p>
+        ) : !source.ok && !announcements.length ? (
+          <p className="mt-2 text-sm text-warn">Canvas announcements could not be loaded. Check that the feed links in Vercel are still current.</p>
         ) : announcements.length ? (
           <ul className="mt-1">
             {announcements.map((a, i) => (
@@ -921,8 +921,8 @@ function Settings({ open, onClose, name, setName, museId, setMuse, theme, setThe
           className="themed mt-1.5 w-full rounded-control border border-line bg-bg px-4 py-2.5 font-ui text-ink focus:border-accent focus:outline-none" />
         <p className="mt-5 font-ui text-xs font-bold text-muted">Design</p>
         <div className="mt-1.5"><ThemeSwitcher theme={theme} setTheme={setTheme} /></div>
-        <p className="mt-5 font-ui text-xs font-bold text-muted">Muse</p>
-        <div role="radiogroup" aria-label="Muse" className="mt-1.5 grid grid-cols-4 gap-2 sm:grid-cols-6">
+        <p className="mt-5 font-ui text-xs font-bold text-muted">Guide</p>
+        <div role="radiogroup" aria-label="Guide" className="mt-1.5 grid grid-cols-4 gap-2 sm:grid-cols-6">
           {MUSES.map((m) => (
             <button key={m.id} type="button" role="radio" aria-checked={m.id === museId} onClick={() => setMuse(m.id)}
               className={cx('themed flex flex-col items-center gap-1 rounded-control border p-2 font-ui text-[11px] font-semibold',
@@ -1148,7 +1148,7 @@ export default function App() {
         </article>
 
         {/* ---------- Muse and context ---------- */}
-        <aside className="min-w-0 space-y-5 lg:sticky lg:top-24 lg:self-start" aria-label="Your muse and insights">
+        <aside className="min-w-0 space-y-5 lg:sticky lg:top-24 lg:self-start" aria-label="Your guide and insights">
           <MusePanel museId={profile.muse} setMuse={(m) => setProfile((p) => ({ ...p, muse: m }))} ctx={ctx} />
           <SavedCard items={saved} remove={removeSaved} />
           {data && <SourcesCard sources={data.sources} />}

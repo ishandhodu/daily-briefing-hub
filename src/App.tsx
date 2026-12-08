@@ -17,7 +17,7 @@ interface Entry {
   overdue: boolean;
   kind?: Kind;
 }
-interface MailLine { from: string; subject: string; time: string | null; unread: boolean }
+interface MailLine { from: string; subject: string; time: string | null; unread: boolean; account?: 'gmail' | 'outlook' }
 interface MailSection { key: string; title: string; folded: boolean; emails: MailLine[] }
 interface Source { name: string; configured: boolean; ok: boolean; error?: string | null }
 interface Assignment { title: string; course: string | null; due: string; dueLabel: string; allDay: boolean }
@@ -1127,18 +1127,87 @@ function MailCard({ title, icon, empty, section }: { title: string; icon: IconNa
   );
 }
 
+// Small marks so each inbox is recognisable at a glance.
+function GmailLogo({ className = 'size-8' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+      <path fill="#4285F4" d="M7 39h7V21.5L4 14v22a3 3 0 0 0 3 3Z" />
+      <path fill="#34A853" d="M34 39h7a3 3 0 0 0 3-3V14l-10 7.5Z" />
+      <path fill="#FBBC04" d="M34 9.5v12L44 14v-3.2c0-3.7-4.2-5.8-7.2-3.6Z" />
+      <path fill="#EA4335" d="M14 21.5v-12l10 7.5 10-7.5v12L24 29Z" />
+      <path fill="#C5221F" d="M4 10.8V14l10 7.5v-12l-2.8-2.1C8.2 5.2 4 7.3 4 10.8Z" />
+    </svg>
+  );
+}
+
+function OutlookLogo({ className = 'size-8' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+      <rect x="17" y="9" width="27" height="30" rx="3" fill="#28A8EA" />
+      <path d="M17 19.5 30.5 28 44 19.5V36a3 3 0 0 1-3 3H20a3 3 0 0 1-3-3Z" fill="#0078D4" />
+      <rect x="4" y="13" width="23" height="23" rx="3" fill="#0F5FB8" />
+      <ellipse cx="15.5" cy="24.5" rx="5.2" ry="6.4" fill="none" stroke="#fff" strokeWidth="2.8" />
+    </svg>
+  );
+}
+
+const INBOXES: { key: 'gmail' | 'outlook'; title: string; Logo: typeof GmailLogo; empty: string }[] = [
+  { key: 'gmail', title: 'Gmail', Logo: GmailLogo, empty: 'No new Gmail in the last 24 hours.' },
+  { key: 'outlook', title: 'Outlook', Logo: OutlookLogo, empty: 'No Babson mail yet. Forward your Babson Outlook mail to Gmail and it shows up here.' },
+];
+
 function EmailSection({ email, source }: { email: Brief['email']; source?: Source }) {
+  const [open, setOpen] = useState<'gmail' | 'outlook' | null>(null);
   if (!source?.configured) return <p className="text-muted">Gmail isn't connected, so there are no emails to sort.</p>;
-  const find = (key: string) => email?.sections.find((x) => x.key === key);
+  const sections = email?.sections ?? [];
+  // The same four cards for each inbox, holding only that inbox's mail.
+  const forInbox = (key: 'gmail' | 'outlook'): MailSection[] => sections
+    .map((sec) => ({ ...sec, emails: sec.emails.filter((m) => (m.account ?? 'gmail') === key) }))
+    .filter((sec) => sec.emails.length);
+  const shown = open ? forInbox(open) : [];
+  const find = (key: string) => shown.find((x) => x.key === key);
   const unsorted = find('unsorted');
   return (
     <div className="space-y-5">
       {email?.summary && <p className="max-w-[62ch] text-[17px] leading-relaxed text-ink">{email.summary}</p>}
-      {!email?.sections.length && <p className="text-muted">No new email in the last 24 hours.</p>}
-      <div className="grid gap-3 sm:grid-cols-2">
-        {MAIL_CARDS.map((c) => <MailCard key={c.key} title={c.title} icon={c.icon} empty={c.empty} section={find(c.key)} />)}
-        {unsorted && <MailCard title="Not sorted this time" icon="mail" empty="" section={unsorted} />}
+      <div role="tablist" aria-label="Inbox" className="grid gap-3 sm:grid-cols-2">
+        {INBOXES.map(({ key, title, Logo }) => {
+          const secs = forInbox(key);
+          const total = secs.reduce((n, x) => n + x.emails.length, 0);
+          const count = (k: string) => secs.find((x) => x.key === k)?.emails.length ?? 0;
+          const active = open === key;
+          return (
+            <button key={key} type="button" role="tab" aria-selected={active} aria-controls="inbox-panel" onClick={() => setOpen(active ? null : key)}
+              className={cx('themed flex items-center gap-4 rounded-card border p-5 text-left',
+                active ? 'border-accent bg-accent-soft' : 'border-line bg-surface shadow-card hover:border-muted')}>
+              <span className="themed grid size-14 shrink-0 place-items-center rounded-control bg-white"><Logo className="size-9" /></span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className="font-ui text-lg font-bold text-ink">{title}</span>
+                  <span className="font-ui text-sm font-bold tabular-nums text-muted">{plural(total, 'email')}</span>
+                </span>
+                <span className="mt-1 block truncate font-ui text-xs font-semibold text-muted">
+                  {total ? `${count('action')} action, ${count('job')} job, ${count('finance')} finance, ${count('spam')} spam` : key === 'outlook' ? 'Not forwarded yet' : 'Nothing new'}
+                </span>
+              </span>
+              <svg viewBox="0 0 24 24" className={cx('size-5 shrink-0 text-muted transition-transform duration-200', active && 'rotate-180')} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+            </button>
+          );
+        })}
       </div>
+      {open && (
+        <div id="inbox-panel" role="tabpanel" aria-label={`${open === 'gmail' ? 'Gmail' : 'Outlook'} categories`}>
+          {!shown.length ? (
+            <p className="text-muted">{INBOXES.find((x) => x.key === open)?.empty}</p>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {MAIL_CARDS.map((c) => <MailCard key={open + c.key} title={c.title} icon={c.icon} empty={c.empty} section={find(c.key)} />)}
+              {unsorted && <MailCard key={open + 'unsorted'} title="Not sorted this time" icon="mail" empty="" section={unsorted} />}
+            </div>
+          )}
+        </div>
+      )}
+      {!open && <p className="font-ui text-sm font-semibold text-muted">Choose an inbox to see its emails by category.</p>}
     </div>
   );
 }

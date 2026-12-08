@@ -62,7 +62,7 @@ The front end lives in `src/App.tsx` and `src/index.css`. It has no component or
 - **Projects in progress**: every open card in the list with "in progress" in its name on the Trello board with "dxdus" in its name, with due date, labels, checklist progress and the start of the description. Set `TRELLO_PROJECT_BOARD` or `TRELLO_PROJECT_LIST` to point it at a different board or list.
 - **School**: every Canvas assignment due in the next two weeks, from the calendar feed.
 - **Today's rhythm**: meetings from the Gmail calendar (ishandh8@gmail.com, `GCAL_PERSONAL_ICS_URL`) and the Babson calendar (idhodapkar1@babson.edu, `OUTLOOK_ICS_URL`).
-- **Important emails**: four cards: Action items, Job alerts, Finance, and Spam and irrelevant (folded). The model sorts Primary and Updates mail; Gmail's Promotions, Social and Forums tabs go straight to spam without being sent to the model.
+- **Important emails**: two inbox cards, Gmail and Outlook. Click one to see its mail in four cards: Action items, Job alerts, Finance, and Spam and irrelevant (folded). Action items are only emails whose wording asks you to do something. LinkedIn and JobRight always go to Job alerts. The model sorts Primary and Updates mail; Gmail's Promotions, Social and Forums tabs go straight to spam without being sent to the model. Outlook mail shows up when Babson mail is forwarded to the Gmail account: anything sent to a babson.edu address counts as Outlook.
 - **Your guide**: pick one of 12 pixel avatars (in `public/avatars/`). Each one reads the same day differently, for example Scarlet points at emails that need a reply and Grub at overdue work.
 - Bookmarked items show under **Saved for today**.
 

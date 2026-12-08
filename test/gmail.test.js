@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { todayBounds } from '../lib/today.js';
-import { fetchGmail, textPart, snippetFrom, GMAIL_QUERY, MAX_EMAILS } from '../lib/sources/gmail.js';
+import { fetchGmail, textPart, snippetFrom, GMAIL_QUERY, MAX_EMAILS, accountOf } from '../lib/sources/gmail.js';
 
 const NOW = new Date('2026-12-05T15:00:00Z'); // 10:00 AM Eastern
 const bounds = todayBounds(NOW);
@@ -42,7 +42,7 @@ function fakeClient(messages, { failConnect, failSearch } = {}) {
         if (query.bodyParts) return { uid: m.uid, bodyParts: new Map([[query.bodyParts[0].key, Buffer.from(m.body, 'latin1')]]) };
         return {
           uid: m.uid,
-          envelope: { from: m.from ? [m.from] : [], subject: m.subject },
+          envelope: { from: m.from ? [m.from] : [], to: m.to || [], subject: m.subject },
           internalDate: new Date(m.at),
           flags: new Set(m.seen ? ['\\Seen'] : []),
           bodyStructure: m.structure,
@@ -76,7 +76,7 @@ test('Gmail: reads the primary inbox read-only and maps emails newest first', as
   assert.equal(log.loggedOut, true);
   assert.deepEqual(r.emails.map((e) => e.subject), ['Quick call?', 'Case memo feedback', 'Last night']);
   assert.deepEqual(r.emails[0], {
-    id: '', source: 'Gmail', from: 'boss@acme.com', subject: 'Quick call?', snippet: 'Body 12',
+    id: '', source: 'Gmail', from: 'boss@acme.com', fromAddress: 'boss@acme.com', account: 'gmail', subject: 'Quick call?', snippet: 'Body 12',
     received: '2026-12-05T14:30:00.000Z', time: '9:30 AM', unread: false, category: 'primary',
   });
   assert.deepEqual(log.tabs, ['updates', 'forums', 'social', 'promotions']);
@@ -149,4 +149,12 @@ test('snippetFrom cuts quoted replies and long text', () => {
   const long = snippetFrom(Buffer.from('word '.repeat(100)), {});
   assert.ok(long.length <= 200);
   assert.ok(long.endsWith('…'));
+});
+
+test('accountOf: mail sent to a babson.edu address belongs to the Outlook account', () => {
+  assert.equal(accountOf({ to: [{ address: 'IDHODAPKAR1@babson.edu' }] }), 'outlook');
+  assert.equal(accountOf({ to: [{ address: 'me@gmail.com' }], cc: [{ address: 'x@mail.babson.edu' }] }), 'outlook');
+  assert.equal(accountOf({ to: [{ address: 'me@gmail.com' }] }), 'gmail');
+  assert.equal(accountOf({ to: [{ address: 'me@notbabson.edu' }] }), 'gmail');
+  assert.equal(accountOf(undefined), 'gmail');
 });

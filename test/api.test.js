@@ -197,7 +197,7 @@ test('briefing: exports maxDuration 60', async () => {
 });
 
 const email = (id, subject, category = 'primary') => ({ id, source: 'Gmail', from: 'Prof. Lee', subject, snippet: 's', time: '9:00 AM', unread: true, category });
-const line = (subject) => ({ from: 'Prof. Lee', subject, time: '9:00 AM', unread: true });
+const line = (subject) => ({ from: 'Prof. Lee', subject, time: '9:00 AM', unread: true, account: 'gmail' });
 
 test('briefing: email-only day still asks the model and returns the summary', async () => {
   const { handler, calls } = setup({

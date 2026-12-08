@@ -22,6 +22,11 @@ interface MailSection { key: string; title: string; folded: boolean; emails: Mai
 interface Source { name: string; configured: boolean; ok: boolean; error?: string | null }
 interface Assignment { title: string; course: string | null; due: string; dueLabel: string; allDay: boolean }
 interface Announcement { title: string; course: string | null; posted: string; postedLabel: string; excerpt: string; url: string | null }
+interface ProjectCard {
+  title: string; url: string | null; due: string | null; dueLabel: string | null; done: boolean; overdue: boolean;
+  labels: string[]; checklist: { done: number; total: number } | null; excerpt: string;
+}
+interface Projects { board: string | null; list: string | null; lists: string[]; cards: ProjectCard[]; error: string | null }
 interface School { assignments: Assignment[]; announcements: Announcement[] }
 interface Brief {
   status: 'ok' | 'empty' | 'offtopic' | 'model_error';
@@ -31,6 +36,7 @@ interface Brief {
   email?: { summary: string; sections: MailSection[] } | null;
   sources: Source[];
   school?: School;
+  projects?: Projects | null;
 }
 type BriefState =
   | { phase: 'loading' }
@@ -208,6 +214,7 @@ const PATHS = {
   close: 'M6 6l12 12M18 6 6 18',
   alert: 'M12 4 2.8 19.5h18.4L12 4ZM12 10v4M12 16.8h.01',
   dot: 'M12 12h.01',
+  board: 'M4.5 4.5h15v15h-15zM9.5 4.5v15M14.5 4.5v9',
   school: 'M2.5 9.5 12 5l9.5 4.5L12 14 2.5 9.5ZM6.5 11.5v4c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5v-4M21.5 9.5V15',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
 } as const;
@@ -348,10 +355,11 @@ function SignIn({ onSignedIn, notice }: { onSignedIn: (pw: string) => void; noti
    Navigation rail and top bar
    ============================================================ */
 
-type NavId = 'brief' | 'tasks' | 'school' | 'calendar' | 'mail' | 'saved' | 'settings';
+type NavId = 'brief' | 'tasks' | 'projects' | 'school' | 'calendar' | 'mail' | 'saved' | 'settings';
 const NAV: { id: NavId; label: string; icon: IconName; target?: string }[] = [
   { id: 'brief', label: 'Daily brief', icon: 'brief', target: 'top' },
   { id: 'tasks', label: 'To-do list', icon: 'tasks', target: 'todo' },
+  { id: 'projects', label: 'Projects in progress', icon: 'board', target: 'projects' },
   { id: 'school', label: 'School', icon: 'school', target: 'school' },
   { id: 'calendar', label: "Today's rhythm", icon: 'calendar', target: 'rhythm' },
   { id: 'mail', label: 'Important emails', icon: 'mail', target: 'mail' },
@@ -748,6 +756,55 @@ function MusePanel({ museId, setMuse, ctx }: { museId: MuseId; setMuse: (id: Mus
   );
 }
 
+function ProjectsSection({ projects }: { projects: Projects | null | undefined }) {
+  if (!projects) return <p className="text-muted">Trello isn't connected, so there are no projects to show.</p>;
+  if (!projects.board) return <p className="text-muted">No Trello board with "dxdus" in its name was found.</p>;
+  if (projects.error && !projects.cards.length) return <p className="text-warn">The {projects.board} cards could not be loaded. Try refreshing.</p>;
+  if (!projects.list) {
+    return (
+      <p className="text-muted">
+        {projects.board} has no list with "in progress" in its name{projects.lists.length ? `. Its lists are: ${projects.lists.join(', ')}.` : '.'}
+      </p>
+    );
+  }
+  if (!projects.cards.length) return <p className="text-muted">Nothing in {projects.list} on {projects.board} right now.</p>;
+  return (
+    <ul className="grid gap-3 sm:grid-cols-2">
+      {projects.cards.map((c, i) => (
+        <li key={c.title + i}>
+          <Card as="article" className="flex h-full flex-col p-5">
+            <h3 className="font-ui text-[15px] font-bold leading-snug text-ink">
+              {c.url ? <a href={c.url} target="_blank" rel="noreferrer" className="hover:text-accent hover:underline">{c.title}</a> : c.title}
+            </h3>
+            {(c.dueLabel || c.labels.length > 0) && (
+              <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 font-ui text-xs font-semibold text-muted">
+                {c.dueLabel && (
+                  <span className={cx(c.overdue && 'text-warn', c.done && 'line-through')}>
+                    {c.overdue ? 'Overdue, ' : 'Due '}{c.dueLabel.replace(/^(Today|Tomorrow|Yesterday)/, (d) => d.toLowerCase())}
+                  </span>
+                )}
+                {c.labels.map((l) => <span key={l} className="text-accent">{l}</span>)}
+              </p>
+            )}
+            {c.excerpt && <p className="mt-2 text-sm text-muted">{c.excerpt}</p>}
+            {c.checklist && (
+              <div className="mt-auto pt-4">
+                <div className="flex justify-between font-ui text-xs font-semibold text-muted">
+                  <span>Checklist</span><span>{c.checklist.done} of {c.checklist.total}</span>
+                </div>
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label={`${c.title} checklist`}
+                  aria-valuemin={0} aria-valuemax={c.checklist.total} aria-valuenow={c.checklist.done}>
+                  <div className="h-full bg-accent themed" style={{ width: `${Math.round((c.checklist.done / c.checklist.total) * 100)}%` }} />
+                </div>
+              </div>
+            )}
+          </Card>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function SchoolSection({ school, source }: { school: School; source?: Source }) {
   const [all, setAll] = useState(false);
   const { assignments, announcements } = school;
@@ -1055,6 +1112,8 @@ export default function App() {
     const bits = [`Good ${part}, ${profile.name}.`];
     if (data.note) bits.push(data.note);
     if (plan.todos.length) bits.push(`On your to-do list: ${plan.todos.slice(0, 5).map((t) => t.title).join('; ')}${plan.todos.length > 5 ? `, and ${plural(plan.todos.length - 5, 'more')}` : ''}.`);
+    const proj = data.projects?.cards ?? [];
+    if (proj.length) bits.push(`${plural(proj.length, 'project')} in progress: ${proj.slice(0, 5).map((c) => c.title).join('; ')}.`);
     const dueSoon = school.assignments.filter((a) => a.dueLabel.startsWith('Today') || a.dueLabel.startsWith('Tomorrow'));
     if (dueSoon.length) bits.push(`For school: ${dueSoon.map((a) => `${a.title}, due ${a.dueLabel.toLowerCase()}`).join('; ')}.`);
     if (plan.events.length) bits.push(`On your calendar: ${plan.events.map((e) => `${e.title}${e.time ? ` at ${e.time}` : ''}`).join('; ')}.`);
@@ -1088,7 +1147,7 @@ export default function App() {
               Good {part}, <span className="font-serif font-normal italic tracking-normal">{profile.name}.</span>
             </h1>
             <p className="mt-5 max-w-[56ch] text-lg text-muted">
-              Today's brief: your to-do list, what's coming up for school, your meetings, and the emails that matter.
+              Today's brief: your to-do list, projects in progress, what's coming up for school, your meetings, and the emails that matter.
             </p>
             {brief.phase === 'ready' && (
               data?.status === 'model_error'
@@ -1127,6 +1186,12 @@ export default function App() {
               <section aria-labelledby="todo" className="scroll-mt-24">
                 <SectionHead id="todo" title="To-do list" aside={plan.todos.length ? `${doneCount} of ${plan.todos.length} done` : undefined} />
                 <TodoList tasks={plan.todos} done={done} toggleDone={toggleDone} savedKeys={savedKeys} toggleSave={toggleSave} />
+              </section>
+
+              <section aria-labelledby="projects" className="scroll-mt-24">
+                <SectionHead id="projects" title="Projects in progress"
+                  aside={data?.projects?.cards.length ? `${data.projects.board}, ${plural(data.projects.cards.length, 'card')}` : undefined} />
+                <ProjectsSection projects={data?.projects} />
               </section>
 
               <section aria-labelledby="school" className="scroll-mt-24">

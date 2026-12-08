@@ -103,7 +103,7 @@ test('briefing: string body is parsed', async () => {
 test('briefing: no items gives empty without calling the model', async () => {
   const { handler, calls } = setup({ items: [] });
   const res = await run(handler, { password: 'pw', question: 'q' });
-  assert.deepEqual(res.body, { status: 'empty', message: 'Nothing due or scheduled today.', sources: SOURCES, school: NO_SCHOOL });
+  assert.deepEqual(res.body, { status: 'empty', message: 'Nothing due or scheduled today.', sources: SOURCES, school: NO_SCHOOL, projects: null });
   assert.equal(res.code, 200);
   assert.equal(calls.ask, 0);
 });
@@ -111,7 +111,7 @@ test('briefing: no items gives empty without calling the model', async () => {
 test('briefing: off-topic returns the note', async () => {
   const { handler } = setup({ ask: async () => JSON.stringify({ offTopic: true, note: 'Ask about today.' }) });
   const res = await run(handler, { password: 'pw', question: 'weather?' });
-  assert.deepEqual(res.body, { status: 'offtopic', message: 'Ask about today.', sources: SOURCES, school: NO_SCHOOL });
+  assert.deepEqual(res.body, { status: 'offtopic', message: 'Ask about today.', sources: SOURCES, school: NO_SCHOOL, projects: null });
 });
 
 test('briefing: off-topic with an empty note uses the default message', async () => {

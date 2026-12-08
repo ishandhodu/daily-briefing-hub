@@ -6,7 +6,7 @@ import { fetchTrello } from '../lib/sources/trello.js';
 const bounds = todayBounds(new Date('2026-12-05T15:00:00Z'));
 const ok = (body) => ({ ok: true, status: 200, json: async () => body });
 
-const BOARDS = 'https://api.trello.com/1/members/me/boards?filter=open&fields=id&key=k&token=t';
+const BOARDS = 'https://api.trello.com/1/members/me/boards?filter=open&fields=id,name&key=k&token=t';
 const cardsUrl = (id) => `https://api.trello.com/1/boards/${id}/cards?fields=name,due,dueComplete&filter=open&key=k&token=t`;
 // Fake fetch routed by exact URL; unknown URLs fail the test.
 const routed = (routes, seen = []) => async (u) => {
@@ -81,4 +81,54 @@ test('Trello: network error does not leak credentials', async () => {
   assert.equal(r.ok, false);
   assert.equal(r.error, 'Network error');
   assert.ok(!r.error.includes('KEY123') && !r.error.includes('TOKEN456'));
+});
+
+const listsUrl = (id) => `https://api.trello.com/1/boards/${id}/lists?filter=open&fields=name&key=k&token=t`;
+const listCardsUrl = (id) => `https://api.trello.com/1/lists/${id}/cards?fields=name,desc,due,dueComplete,labels,badges,shortUrl&key=k&token=t`;
+const PROJECT_ROUTES = {
+  [BOARDS]: ok([{ id: 'b1', name: 'Groceries' }, { id: 'b9', name: 'DXDUS Board' }]),
+  [cardsUrl('b1')]: ok([]),
+  [cardsUrl('b9')]: ok([]),
+  [listsUrl('b9')]: ok([{ id: 'l1', name: 'Ideas' }, { id: 'l2', name: 'Projects In-Progress' }, { id: 'l3', name: 'Done' }]),
+  [listCardsUrl('l2')]: ok([
+    {
+      name: 'Brand refresh', desc: '**Goal:** new [logo](https://x.y) and site.\n\nOwner: Ishan', due: '2026-12-04T17:00:00.000Z', dueComplete: false,
+      labels: [{ name: 'Design', color: 'green' }, { name: '', color: 'red' }], badges: { checkItems: 5, checkItemsChecked: 2 }, shortUrl: 'https://trello.com/c/abc',
+    },
+    { name: 'Pitch deck', desc: '', due: null, dueComplete: false, labels: [], badges: { checkItems: 0 }, shortUrl: 'javascript:alert(1)' },
+  ]),
+};
+
+test('Trello: lists every card in the in-progress list of the dxdus board', async () => {
+  const seen = [];
+  const r = await fetchTrello('k', 't', bounds, routed(PROJECT_ROUTES, seen));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.items, [], 'project cards are not today items');
+  assert.equal(seen.includes(listsUrl('b1')), false, 'other boards are left alone');
+  assert.deepEqual([r.projects.board, r.projects.list, r.projects.error], ['DXDUS Board', 'Projects In-Progress', null]);
+  assert.deepEqual(r.projects.cards, [
+    {
+      title: 'Brand refresh', url: 'https://trello.com/c/abc', due: '2026-12-04T17:00:00.000Z', dueLabel: 'Yesterday, 12:00 PM',
+      done: false, overdue: true, labels: ['Design', 'red'], checklist: { done: 2, total: 5 }, excerpt: 'Goal: new logo and site. Owner: Ishan',
+    },
+    { title: 'Pitch deck', url: null, due: null, dueLabel: null, done: false, overdue: false, labels: [], checklist: null, excerpt: '' },
+  ]);
+});
+
+test('Trello: says which board or list is missing instead of failing', async () => {
+  const noBoard = await fetchTrello('k', 't', bounds, routed({ [BOARDS]: ok([{ id: 'b1', name: 'Groceries' }]), [cardsUrl('b1')]: ok([]) }));
+  assert.deepEqual(noBoard.projects, { board: null, list: null, lists: [], cards: [], error: null });
+
+  const routes = { ...PROJECT_ROUTES, [listsUrl('b9')]: ok([{ id: 'l1', name: 'Ideas' }]) };
+  const noList = await fetchTrello('k', 't', bounds, routed(routes));
+  assert.deepEqual([noList.projects.board, noList.projects.list, noList.projects.lists], ['DXDUS Board', null, ['Ideas']]);
+
+  const broken = await fetchTrello('k', 't', bounds, routed({ ...PROJECT_ROUTES, [listCardsUrl('l2')]: { ok: false, status: 500 } }));
+  assert.deepEqual([broken.ok, broken.projects.error], [true, 'HTTP 500']);
+});
+
+test('Trello: the board and list names can be changed', async () => {
+  const routes = { ...PROJECT_ROUTES, [listCardsUrl('l1')]: ok([{ name: 'Someday', badges: {} }]) };
+  const r = await fetchTrello('k', 't', bounds, routed(routes), { board: 'dxdus board', list: 'ideas' });
+  assert.deepEqual(r.projects.cards.map((c) => c.title), ['Someday']);
 });

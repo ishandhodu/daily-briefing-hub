@@ -340,31 +340,15 @@ function weatherIcon(code: number): IconName {
    ============================================================ */
 
 function TodoistLogo({ className = 'size-8' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
-      <rect width="48" height="48" rx="11" fill="#E44332" />
-      <path d="M11 17.5 18 21.5 37 10.5M11 25.5 18 29.5 37 18.5M11 33.5 18 37.5 37 26.5" fill="none" stroke="#fff" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+  return <img src="/logos/todoist.png" alt="" aria-hidden="true" draggable={false} className={cx('object-contain', className)} />;
 }
 
 function TrelloLogo({ className = 'size-8' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
-      <rect width="48" height="48" rx="10" fill="#0C66E4" />
-      <rect x="9" y="9" width="13" height="27" rx="3" fill="#fff" />
-      <rect x="26" y="9" width="13" height="17" rx="3" fill="#fff" />
-    </svg>
-  );
+  return <img src="/logos/trello.png" alt="" aria-hidden="true" draggable={false} className={cx('object-contain', className)} />;
 }
 
 function CanvasLogo({ className = 'size-8' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
-      <g fill="#E4002B"><circle cx="41.0" cy="24.0" r="2.9" /><circle cx="36.0" cy="36.0" r="2.9" /><circle cx="24.0" cy="41.0" r="2.9" /><circle cx="12.0" cy="36.0" r="2.9" /><circle cx="7.0" cy="24.0" r="2.9" /><circle cx="12.0" cy="12.0" r="2.9" /><circle cx="24.0" cy="7.0" r="2.9" /><circle cx="36.0" cy="12.0" r="2.9" /></g>
-      <circle cx="24" cy="24" r="9.5" fill="none" stroke="#E4002B" strokeWidth="5" />
-    </svg>
-  );
+  return <img src="/logos/canvas.png" alt="" aria-hidden="true" draggable={false} className={cx('object-contain', className)} />;
 }
 
 function GoogleCalendarLogo({ className = 'size-8' }: { className?: string }) {
@@ -1362,26 +1346,11 @@ function MailCard({ title, icon, empty, section }: { title: string; icon: IconNa
 
 // Small marks so each inbox is recognisable at a glance.
 function GmailLogo({ className = 'size-8' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
-      <path fill="#4285F4" d="M7 39h7V21.5L4 14v22a3 3 0 0 0 3 3Z" />
-      <path fill="#34A853" d="M34 39h7a3 3 0 0 0 3-3V14l-10 7.5Z" />
-      <path fill="#FBBC04" d="M34 9.5v12L44 14v-3.2c0-3.7-4.2-5.8-7.2-3.6Z" />
-      <path fill="#EA4335" d="M14 21.5v-12l10 7.5 10-7.5v12L24 29Z" />
-      <path fill="#C5221F" d="M4 10.8V14l10 7.5v-12l-2.8-2.1C8.2 5.2 4 7.3 4 10.8Z" />
-    </svg>
-  );
+  return <img src="/logos/gmail.png" alt="" aria-hidden="true" draggable={false} className={cx('object-contain', className)} />;
 }
 
 function OutlookLogo({ className = 'size-8' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
-      <rect x="17" y="9" width="27" height="30" rx="3" fill="#28A8EA" />
-      <path d="M17 19.5 30.5 28 44 19.5V36a3 3 0 0 1-3 3H20a3 3 0 0 1-3-3Z" fill="#0078D4" />
-      <rect x="4" y="13" width="23" height="23" rx="3" fill="#0F5FB8" />
-      <ellipse cx="15.5" cy="24.5" rx="5.2" ry="6.4" fill="none" stroke="#fff" strokeWidth="2.8" />
-    </svg>
-  );
+  return <img src="/logos/outlook.png" alt="" aria-hidden="true" draggable={false} className={cx('object-contain', className)} />;
 }
 
 const INBOXES: { key: 'gmail' | 'outlook'; title: string; Logo: typeof GmailLogo; empty: string }[] = [

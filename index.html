@@ -9,16 +9,15 @@
 </head>
 <body>
   <main>
-    <div class="dateline">
-      <span>OIM 3690 · Final project</span>
-      <span id="today"></span>
-    </div>
+    <p class="dateline" id="today"></p>
+    <h1 id="greeting">Daily Briefing Hub</h1>
+    <p class="lede">Your links, and one answer to the question you ask every morning.</p>
 
-    <h1>Daily Briefing Hub</h1>
-    <p class="lede">One page for my links, and one answer to the question I ask every morning.</p>
-
-    <div id="tabs" role="tablist" aria-label="Link groups" class="tabbar"></div>
-    <ul id="links" role="tabpanel" class="links"></ul>
+    <section aria-labelledby="links-title">
+      <h2 id="links-title">Links</h2>
+      <div id="tabs" role="tablist" aria-label="Link groups" class="tabbar"></div>
+      <ul id="links" role="tabpanel" class="panel rows links"></ul>
+    </section>
 
     <section id="gate">
       <h2>Briefing</h2>
@@ -31,7 +30,7 @@
     </section>
 
     <footer>
-      Built by Ishan Dhodapkar for OIM 3690 at Babson College ·
+      Built by Ishan Dhodapkar for OIM 3690 at Babson College.
       <a href="https://github.com/ishandhodu/daily-briefing-hub">Source on GitHub</a>
     </footer>
   </main>

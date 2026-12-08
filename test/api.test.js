@@ -195,7 +195,8 @@ test('briefing: exports maxDuration 60', async () => {
   assert.deepEqual(mod.config, { maxDuration: 60 });
 });
 
-const email = (id, subject) => ({ id, source: 'Gmail', from: 'Prof. Lee', subject, snippet: 's', time: '9:00 AM', unread: true });
+const email = (id, subject, category = 'primary') => ({ id, source: 'Gmail', from: 'Prof. Lee', subject, snippet: 's', time: '9:00 AM', unread: true, category });
+const line = (subject) => ({ from: 'Prof. Lee', subject, time: '9:00 AM', unread: true });
 
 test('briefing: email-only day still asks the model and returns the summary', async () => {
   const { handler, calls } = setup({
@@ -207,19 +208,22 @@ test('briefing: email-only day still asks the model and returns the summary', as
   assert.equal(res.body.status, 'ok');
   assert.deepEqual(res.body.entries, []);
   assert.equal(res.body.email.summary, 'Lee wants the memo.');
-  assert.deepEqual(res.body.email.sections, [{ key: 'reply', title: 'Needs a reply', emails: [{ from: 'Prof. Lee', subject: 'Memo feedback', time: '9:00 AM' }] }]);
+  assert.deepEqual(res.body.email.sections, [{ key: 'reply', title: 'Needs a reply', folded: false, emails: [line('Memo feedback')] }]);
   assert.equal(calls.gather, 1);
 });
 
-test('briefing: model failure still lists the emails', async (t) => {
+test('briefing: model failure still sorts the emails by Gmail tab', async (t) => {
   quiet(t);
-  const { handler } = setup({ emails: [email('em1', 'Memo feedback')], ask: async () => { throw new Error('Model HTTP 500'); } });
+  const { handler } = setup({ emails: [email('em1', 'Memo feedback'), email('em2', 'Sale', 'promotions')], ask: async () => { throw new Error('Model HTTP 500'); } });
   const res = await run(handler, { password: 'pw', question: 'q' });
   assert.equal(res.body.status, 'model_error');
-  assert.deepEqual(res.body.email, { summary: '', sections: [], all: [{ from: 'Prof. Lee', subject: 'Memo feedback', time: '9:00 AM' }] });
+  assert.deepEqual(res.body.email, { summary: '', sections: [
+    { key: 'primary', title: 'Primary', folded: false, emails: [line('Memo feedback')] },
+    { key: 'promotions', title: 'Promotions', folded: true, emails: [line('Sale')] },
+  ] });
 });
 
-test('briefing: emails but no summary and no entries falls back to the raw list', async () => {
+test('briefing: emails but no summary and no entries falls back to the sorted list', async () => {
   const { handler } = setup({
     items: [],
     emails: [email('em1', 'Memo feedback')],
@@ -227,5 +231,13 @@ test('briefing: emails but no summary and no entries falls back to the raw list'
   });
   const res = await run(handler, { password: 'pw', question: 'q' });
   assert.equal(res.body.status, 'model_error');
-  assert.equal(res.body.email.all.length, 1);
+  assert.equal(res.body.email.sections[0].emails.length, 1);
+});
+
+test('briefing: only promotions and nothing due skips the model', async () => {
+  const { handler, calls } = setup({ items: [], emails: [email('em1', 'Sale', 'promotions')] });
+  const res = await run(handler, { password: 'pw', question: 'q' });
+  assert.equal(res.body.status, 'ok');
+  assert.equal(calls.ask, 0);
+  assert.deepEqual(res.body.email.sections.map((s) => s.key), ['promotions']);
 });

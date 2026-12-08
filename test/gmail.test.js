@@ -13,13 +13,13 @@ const plain = (encoding = '7bit', charset = 'utf-8') => ({
   ],
 });
 
-function msg(uid, { from = { name: 'Prof. Lee', address: 'lee@babson.edu' }, subject = `Subject ${uid}`, at = '2026-12-05T13:00:00Z', seen = false, structure = plain(), body = `Body ${uid}` } = {}) {
-  return { uid, from, subject, at, seen, structure, body };
+function msg(uid, { from = { name: 'Prof. Lee', address: 'lee@babson.edu' }, subject = `Subject ${uid}`, at = '2026-12-05T13:00:00Z', seen = false, structure = plain(), body = `Body ${uid}`, category } = {}) {
+  return { uid, from, subject, at, seen, structure, body, category };
 }
 
 // A fake ImapFlow client that serves a fixed inbox and records what it was asked.
 function fakeClient(messages, { failConnect, failSearch } = {}) {
-  const log = { lock: null, search: null, released: false, loggedOut: false, fetches: [] };
+  const log = { lock: null, search: null, released: false, loggedOut: false, fetches: [], tabs: [] };
   const byUid = new Map(messages.map((m) => [m.uid, m]));
   const pick = (range) => String(range).split(',').map(Number).map((u) => byUid.get(u)).filter(Boolean);
   const client = {
@@ -31,8 +31,10 @@ function fakeClient(messages, { failConnect, failSearch } = {}) {
     },
     async search(query, opts) {
       if (failSearch) throw failSearch;
-      log.search = { query, opts };
-      return messages.map((m) => m.uid);
+      const tab = /category:(\w+)/.exec(query.gmraw);
+      if (!tab) { log.search = { query, opts }; return messages.map((m) => m.uid); }
+      log.tabs.push(tab[1]);
+      return messages.filter((m) => m.category === tab[1]).map((m) => m.uid);
     },
     async fetchAll(range, query, opts) {
       log.fetches.push({ range, query, opts });
@@ -63,7 +65,7 @@ test('Gmail: reads the primary inbox read-only and maps emails newest first', as
   const { factory, log } = fakeClient([
     msg(10, { at: '2026-12-05T13:00:00Z', subject: 'Case memo feedback', body: 'Please send the revised memo by 3 PM.' }),
     msg(12, { at: '2026-12-05T14:30:00Z', from: { name: '', address: 'boss@acme.com' }, seen: true, subject: '  Quick call?  ' }),
-    msg(11, { at: '2026-12-04T22:00:00Z', subject: 'Last night' }),
+    msg(11, { at: '2026-12-04T22:00:00Z', subject: 'Last night', category: 'promotions' }),
   ]);
   const r = await fetchGmail('me@gmail.com', 'abcd efgh ijkl mnop', bounds, NOW, factory);
   assert.equal(r.ok, true);
@@ -75,8 +77,10 @@ test('Gmail: reads the primary inbox read-only and maps emails newest first', as
   assert.deepEqual(r.emails.map((e) => e.subject), ['Quick call?', 'Case memo feedback', 'Last night']);
   assert.deepEqual(r.emails[0], {
     id: '', source: 'Gmail', from: 'boss@acme.com', subject: 'Quick call?', snippet: 'Body 12',
-    received: '2026-12-05T14:30:00.000Z', time: '9:30 AM', unread: false,
+    received: '2026-12-05T14:30:00.000Z', time: '9:30 AM', unread: false, category: 'primary',
   });
+  assert.deepEqual(log.tabs, ['updates', 'forums', 'social', 'promotions']);
+  assert.equal(r.emails[2].category, 'promotions');
   assert.equal(r.emails[1].from, 'Prof. Lee');
   assert.equal(r.emails[1].snippet, 'Please send the revised memo by 3 PM.');
   assert.equal(r.emails[1].unread, true);

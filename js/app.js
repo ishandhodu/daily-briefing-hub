@@ -16,9 +16,10 @@
     return e;
   }
 
-  $('today').textContent = new Date().toLocaleDateString('en-US', {
-    weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
-  });
+  var now = new Date();
+  $('today').textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  var hour = now.getHours();
+  $('greeting').textContent = (hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening') + ', Ishan';
 
   // ---- Tabs ----
   var names = Object.keys(window.HUB_LINKS || {});
@@ -177,7 +178,7 @@
     out.textContent = '';
     var btn = $('ask-btn');
     btn.disabled = true;
-    out.appendChild(el('p', 'loading', 'Checking Todoist, Trello, Canvas and calendars…'));
+    out.appendChild(el('p', 'loading', 'Checking your tasks, calendars and email…'));
 
     post('/api/briefing', { password: sessionStorage.getItem(KEY), question: q })
       .then(function (res) {
@@ -218,6 +219,16 @@
   }
 
   // ---- Rendering ----
+  var SOURCE_COLORS = {
+    'Todoist': '#ff9f0a',
+    'Trello': '#0a84ff',
+    'Canvas': '#ff375f',
+    'Google (personal)': '#30d158',
+    'Google (business)': '#64d2ff',
+    'Outlook': '#5e5ce6',
+    'Gmail': '#bf5af2'
+  };
+
   function banner(sources) {
     var box = el('div', 'banner');
     var failed = false;
@@ -237,40 +248,72 @@
     return box.childNodes.length ? box : null;
   }
 
+  function sourceTag(name) {
+    var t = el('span', 'src', name);
+    if (SOURCE_COLORS[name]) t.style.setProperty('--dot', SOURCE_COLORS[name]);
+    return t;
+  }
+
   function entryNode(e) {
     var li = el('li', 'entry');
-    li.appendChild(el('span', 'time', e.time || (e.overdue ? 'Overdue' : 'Due today')));
+    var time = el('span', 'time', e.time || (e.overdue ? 'Overdue' : 'All day'));
+    if (e.overdue) time.className = 'time overdue';
+    li.appendChild(time);
     li.appendChild(el('span', 'title', e.title));
-    var tags = el('div');
-    (e.sources || []).forEach(function (s) { tags.appendChild(el('span', 'tag', s)); });
-    li.appendChild(tags);
+    var meta = el('div', 'meta');
+    (e.sources || []).forEach(function (s) { meta.appendChild(sourceTag(s)); });
+    li.appendChild(meta);
     if (e.flag) li.appendChild(el('p', 'flag', e.flag));
     return li;
   }
 
-  function emailRow(m) {
-    var li = el('li', 'entry');
-    li.appendChild(el('span', 'time', m.time || ''));
-    li.appendChild(el('span', 'title', m.subject));
-    var tags = el('div');
-    tags.appendChild(el('span', 'tag', m.from));
-    li.appendChild(tags);
+  function mailNode(m) {
+    var li = el('li', m.unread ? 'mail unread' : 'mail');
+    li.appendChild(el('span', 'from', m.from));
+    li.appendChild(el('span', 'when', m.time || ''));
+    li.appendChild(el('span', 'subject', m.subject));
     return li;
   }
 
+  function list(rows, make) {
+    var ul = el('ul', 'panel rows');
+    rows.forEach(function (r) { ul.appendChild(make(r)); });
+    return ul;
+  }
+
+  function daySection(out, entries) {
+    if (!entries || !entries.length) return;
+    out.appendChild(el('h2', null, 'Your day'));
+    GROUPS.forEach(function (g) {
+      var rows = entries.filter(function (e) { return e.group === g[0]; });
+      if (!rows.length) return;
+      out.appendChild(el('p', 'group-title', g[1]));
+      out.appendChild(list(rows, entryNode));
+    });
+  }
+
   function emailSection(out, email) {
-    if (!email) return;
+    if (!email || !email.sections || !email.sections.length) return;
     out.appendChild(el('h2', null, 'Email'));
-    if (email.summary) out.appendChild(el('p', 'note', email.summary));
-    var sections = email.sections && email.sections.length
-      ? email.sections
-      : [{ title: '', emails: email.all || [] }];
-    sections.forEach(function (s) {
-      if (!s.emails || !s.emails.length) return;
-      if (s.title) out.appendChild(el('h3', 'subhead', s.title + ' (' + s.emails.length + ')'));
-      var ul = el('ul', 'entries');
-      s.emails.forEach(function (m) { ul.appendChild(emailRow(m)); });
-      out.appendChild(ul);
+    if (email.summary) out.appendChild(el('p', 'summary', email.summary));
+    email.sections.forEach(function (s) {
+      var n = s.emails.length;
+      if (s.folded) {
+        // Social, Forums and Promotions start closed so real mail stays on top.
+        var d = el('details', 'panel');
+        d.style.marginTop = '12px';
+        var sum = el('summary');
+        sum.appendChild(el('span', null, s.title + ' '));
+        sum.lastChild.appendChild(el('span', 'count', String(n)));
+        d.appendChild(sum);
+        var ul = el('ul', 'rows');
+        s.emails.forEach(function (m) { ul.appendChild(mailNode(m)); });
+        d.appendChild(ul);
+        out.appendChild(d);
+        return;
+      }
+      out.appendChild(el('p', 'group-title', s.title + ' (' + n + ')'));
+      out.appendChild(list(s.emails, mailNode));
     });
   }
 
@@ -282,24 +325,17 @@
       return;
     }
     if (d.status === 'model_error') {
-      out.appendChild(el('p', 'msg', d.message));
-      var ul = el('ul', 'entries');
-      (d.entries || []).forEach(function (e) { ul.appendChild(entryNode(e)); });
-      if (ul.childNodes.length) out.appendChild(ul);
-      emailSection(out, d.email);
-      // Avoid two Try again buttons when the banner already has one.
-      if (!out.querySelector('.banner button')) out.appendChild(retryButton());
-      return;
+      out.appendChild(el('p', 'fallback-msg', "Couldn't write a summary this time, so here is everything, sorted."));
+    } else if (d.note) {
+      out.appendChild(el('p', 'summary', d.note));
     }
-    if (d.note) out.appendChild(el('p', 'note', d.note));
-    GROUPS.forEach(function (g) {
-      var items = (d.entries || []).filter(function (e) { return e.group === g[0]; });
-      if (!items.length) return;
-      out.appendChild(el('h2', null, g[1]));
-      var ul = el('ul', 'entries');
-      items.forEach(function (e) { ul.appendChild(entryNode(e)); });
-      out.appendChild(ul);
-    });
+    daySection(out, d.entries);
     emailSection(out, d.email);
+    // Avoid two Try again buttons when the banner already has one.
+    if (d.status === 'model_error' && !out.querySelector('.banner button')) {
+      var p = el('p', 'signout');
+      p.appendChild(retryButton());
+      out.appendChild(p);
+    }
   }
 })();

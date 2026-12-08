@@ -1,7 +1,7 @@
 import { checkPassword, readBody } from '../lib/auth.js';
 import { gatherToday } from '../lib/gather.js';
 import { buildPrompt } from '../lib/prompt.js';
-import { askModel, parseModelReply, rawEntries, rawEmails } from '../lib/model.js';
+import { askModel, parseModelReply, rawEntries, rawEmails, forModel } from '../lib/model.js';
 import { todayBounds } from '../lib/today.js';
 
 export const config = { maxDuration: 60 };
@@ -27,10 +27,14 @@ export function makeBriefingHandler({ gather, ask, env, now }) {
         status: 'model_error',
         message: "Couldn't build today's briefing. Here is the raw list:",
         entries: rawEntries(items),
-        email: emails.length ? { summary: '', sections: [], all: rawEmails(emails) } : null,
+        email: rawEmails(emails),
         sources,
       });
       if (!env.OPENROUTER_API_KEY) return fallback();
+      // Only folded tabs (Promotions, Social, Forums) and nothing due: no model needed.
+      if (!items.length && !emails.some(forModel)) {
+        return res.status(200).json({ status: 'ok', note: '', entries: [], email: rawEmails(emails), sources });
+      }
 
       let reply;
       try {

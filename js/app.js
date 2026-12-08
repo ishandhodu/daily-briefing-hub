@@ -41,6 +41,7 @@
     var h = now.getHours();
     $('greeting').textContent = (h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening') + ', Ishan';
     $('now').setAttribute('data-sky', skyFor(h));
+    if (window.setSky) window.setSky(skyFor(h));
   }
   tick();
   // Re-sync to the top of each second so the minute flips on time.

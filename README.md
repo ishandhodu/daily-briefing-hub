@@ -35,7 +35,6 @@ Set these in `.env` locally and in Vercel for the deployed site.
 | `TRELLO_KEY` | trello.com/power-ups/admin |
 | `TRELLO_TOKEN` | trello.com/power-ups/admin |
 | `CANVAS_ICS_URL` | Canvas: Calendar -> Calendar Feed |
-| `CANVAS_ANNOUNCEMENT_FEEDS` | Optional, for course announcements. In each Canvas course: Announcements -> RSS Feed. Copy each link, separated by commas |
 | `GCAL_PERSONAL_ICS_URL` | Google Calendar settings -> Secret address in iCal format |
 | `GCAL_BUSINESS_ICS_URL` | Google Calendar settings -> Secret address in iCal format |
 | `OUTLOOK_ICS_URL` | Outlook: Settings -> Calendar -> Shared calendars -> Publish, ICS link |
@@ -50,7 +49,9 @@ Weather comes from Open-Meteo (free, no key). The browser asks once for your loc
 
 ## Interface
 
-After signing in, VEX waits on one button, **What do I have to do today?**, and only then gathers the brief. That keeps a demo on cue.
+After signing in, a short onboarding walks through five steps: your name, connecting tools, choosing a guide, picking a design, and **What do I have to do today?** A "Building your plan" screen then ticks through each source while the brief is gathered. Nothing is fetched until that button is pressed, and reloading starts the walkthrough again, which keeps a demo on cue. **Skip to my plan** jumps straight there.
+
+The onboarding is for demos. Name, guide and design are real settings. The connector step is for show: every connector with keys in Vercel is read no matter what is clicked there.
 
 The front end lives in `src/App.tsx` and `src/index.css`. It has no component or icon libraries: icons are inline SVG and fonts are Manrope, DM Sans and Playfair Display from Google Fonts.
 
@@ -59,7 +60,7 @@ The front end lives in `src/App.tsx` and `src/index.css`. It has no component or
 - **Sources** shows a plain reason for any source that failed, such as a calendar link that opens a web page instead of a feed. The same reason is written to the Vercel logs, never with the link or key.
 - **To-do list**: today's Todoist and Trello items, overdue first. Tick them off as you go.
 - **Projects in progress**: every open card in the list with "in progress" in its name on the Trello board with "dxdus" in its name, with due date, labels, checklist progress and the start of the description. Set `TRELLO_PROJECT_BOARD` or `TRELLO_PROJECT_LIST` to point it at a different board or list.
-- **School**: every Canvas assignment due in the next two weeks, from the calendar feed, plus course announcements from the last 7 days read from each course's announcement feed (`CANVAS_ANNOUNCEMENT_FEEDS`). No Canvas access token is needed.
+- **School**: every Canvas assignment due in the next two weeks, from the calendar feed.
 - **Today's rhythm**: meetings from the Gmail calendar (ishandh8@gmail.com, `GCAL_PERSONAL_ICS_URL`) and the Babson calendar (idhodapkar1@babson.edu, `OUTLOOK_ICS_URL`).
 - **Important emails**: four cards: Action items, Job alerts, Finance, and Spam and irrelevant (folded). The model sorts Primary and Updates mail; Gmail's Promotions, Social and Forums tabs go straight to spam without being sent to the model.
 - **Your guide**: pick one of 12 pixel avatars (in `public/avatars/`). Each one reads the same day differently, for example Scarlet points at emails that need a reply and Grub at overdue work.

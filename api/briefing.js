@@ -19,7 +19,7 @@ export function makeBriefingHandler({ gather, ask, env, now }) {
 
     try {
       const when = now();
-      const { items, emails = [], sources, school = { assignments: [], announcements: [] }, projects = null } = await gather(env, when);
+      const { items, emails = [], sources, school = { assignments: [] }, projects = null } = await gather(env, when);
       // Sections the model never touches ride along with every answer.
       const extra = { school, projects };
       if (!items.length && !emails.length) {

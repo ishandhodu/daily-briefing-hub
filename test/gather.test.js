@@ -47,12 +47,11 @@ const allEnv = {
 
 test('gatherToday runs every configured source', async () => {
   const r = await gatherToday(allEnv, NOW, router());
-  assert.deepEqual(r.sources.map((s) => s.name), ['Todoist', 'Trello', 'Canvas', 'Canvas announcements', 'Google (personal)', 'Google (business)', 'Outlook', 'Gmail']);
+  assert.deepEqual(r.sources.map((s) => s.name), ['Todoist', 'Trello', 'Canvas', 'Google (personal)', 'Google (business)', 'Outlook', 'Gmail']);
   assert.deepEqual(r.items.map((i) => i.id), ['td1', 'tr1', 'cv1', 'gp1', 'gb1', 'ol1']);
   assert.equal(r.items.find((i) => i.id === 'cv1').kind, 'assignment');
   assert.equal(r.items.find((i) => i.id === 'gp1').kind, 'event');
   assert.deepEqual(r.school.assignments.map((a) => a.title), ['canvas.example']);
-  assert.deepEqual(r.school.announcements, []);
   for (const s of r.sources) {
     assert.deepEqual(Object.keys(s).sort(), ['configured', 'error', 'name', 'ok']);
     assert.equal(s.ok, true);

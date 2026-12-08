@@ -182,6 +182,14 @@
 @keyframes vex-happy { 0%, 100% { transform: scaleY(1); } 15%, 80% { transform: scaleY(0.5); } }
 @keyframes vex-spark { 0%, 100% { opacity: 0; transform: translate(0, 0); } 20% { opacity: 1; } 60% { opacity: 1; transform: translate(0, -1px); } 80% { opacity: 0; } }
 
+/* Onboarding: a spinner for "Connecting", a pop when a guide is picked, a bob while building. */
+.vex-spin { animation: vex-spin 0.7s linear infinite; }
+@keyframes vex-spin { to { transform: rotate(360deg); } }
+.vex-pop { animation: vex-pop 0.35s steps(4) both; }
+@keyframes vex-pop { 0% { transform: scale(0.6); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+.vex-bob { animation: vex-bob 0.8s steps(2) infinite; }
+@keyframes vex-bob { 50% { transform: translateY(-3px); } }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation: none !important; }
 }

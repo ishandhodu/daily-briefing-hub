@@ -13,7 +13,7 @@ function fakeRes() {
 }
 const post = (body) => ({ method: 'POST', body });
 const SOURCES = [{ name: 'Todoist', configured: true, ok: true }];
-const NO_SCHOOL = { assignments: [], announcements: [] };
+const NO_SCHOOL = { assignments: [] };
 const item = (id, title, extra = {}) => ({ id, title, source: 'Todoist', group: 'anytime', time: null, start: null, overdue: false, ...extra });
 
 function setup({ items = [item('td1', 'Write essay')], emails, ask, gather, env = { APP_PASSWORD: 'pw', OPENROUTER_API_KEY: 'k' } } = {}) {
@@ -245,7 +245,7 @@ test('briefing: only promotions and nothing due skips the model', async () => {
 
 test('briefing: the School list rides along on every status', async (t) => {
   quiet(t);
-  const school = { assignments: [{ title: 'Essay', course: 'OIM3690', due: '2026-12-08T04:59:00.000Z', dueLabel: 'Mon, Dec 7, 11:59 PM', allDay: false }], announcements: [] };
+  const school = { assignments: [{ title: 'Essay', course: 'OIM3690', due: '2026-12-08T04:59:00.000Z', dueLabel: 'Mon, Dec 7, 11:59 PM', allDay: false }] };
   const withSchool = (items) => async () => ({ items, emails: [], sources: SOURCES, school });
   const empty = await run(setup({ gather: withSchool([]) }).handler, { password: 'pw', question: 'q' });
   assert.equal(empty.body.status, 'empty');

@@ -21,13 +21,12 @@ interface MailLine { from: string; subject: string; time: string | null; unread:
 interface MailSection { key: string; title: string; folded: boolean; emails: MailLine[] }
 interface Source { name: string; configured: boolean; ok: boolean; error?: string | null }
 interface Assignment { title: string; course: string | null; due: string; dueLabel: string; allDay: boolean }
-interface Announcement { title: string; course: string | null; posted: string; postedLabel: string; excerpt: string; url: string | null }
 interface ProjectCard {
   title: string; url: string | null; due: string | null; dueLabel: string | null; done: boolean; overdue: boolean;
   labels: string[]; checklist: { done: number; total: number } | null; excerpt: string;
 }
 interface Projects { board: string | null; list: string | null; lists: string[]; cards: ProjectCard[]; error: string | null }
-interface School { assignments: Assignment[]; announcements: Announcement[] }
+interface School { assignments: Assignment[] }
 interface Brief {
   status: 'ok' | 'empty' | 'offtopic' | 'model_error';
   note?: string;
@@ -139,7 +138,6 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const SOURCE_NAMES: Record<string, string> = {
   'Google (personal)': 'Gmail calendar',
   Outlook: 'Babson calendar',
-  'Canvas announcements': 'Announcements',
 };
 const sourceName = (s: string) => SOURCE_NAMES[s] ?? s;
 const sourceList = (a: string[]) => a.map(sourceName).join(' and ');
@@ -354,23 +352,227 @@ function SignIn({ onSignedIn, notice }: { onSignedIn: (pw: string) => void; noti
 }
 
 /* ============================================================
-   Start: one button between signing in and the brief, so it runs on cue
+   Onboarding: a short walkthrough for demos. Name, guide and theme are real
+   settings; the connector step is for show only. Every connector configured on
+   the server is read no matter what is picked here.
    ============================================================ */
 
-function Start({ name, onStart, onSignOut }: { name: string; onStart: () => void; onSignOut: () => void }) {
+const CONNECTORS: { id: string; name: string; what: string; icon: IconName }[] = [
+  { id: 'todoist', name: 'Todoist', what: 'Your to-do list', icon: 'tasks' },
+  { id: 'trello', name: 'Trello', what: 'Projects in progress', icon: 'board' },
+  { id: 'canvas', name: 'Canvas', what: 'Assignments for school', icon: 'school' },
+  { id: 'gcal', name: 'Google Calendar', what: 'Personal meetings', icon: 'calendar' },
+  { id: 'outlook', name: 'Outlook', what: 'Babson meetings', icon: 'calendar' },
+  { id: 'gmail', name: 'Gmail', what: 'Important emails', icon: 'mail' },
+];
+const STEPS = ['Welcome', 'Connect', 'Guide', 'Look', 'Ready'];
+
+function Onboarding({ name, setName, museId, setMuse, theme, setTheme, onBuild, onSignOut }: {
+  name: string; setName: (n: string) => void; museId: MuseId; setMuse: (m: MuseId) => void;
+  theme: Theme; setTheme: (t: Theme) => void; onBuild: () => void; onSignOut: () => void;
+}) {
+  const [step, setStep] = useState(0);
+  const [draft, setDraft] = useState(name);
+  const [links, setLinks] = useState<Record<string, 'idle' | 'busy' | 'done'>>({});
+  const heading = useRef<HTMLHeadingElement>(null);
   const now = useNow(60_000);
+  useEffect(() => { heading.current?.focus(); }, [step]);
+
+  const connect = (id: string) => {
+    if (links[id] === 'busy') return;
+    if (links[id] === 'done') { setLinks((l) => ({ ...l, [id]: 'idle' })); return; }
+    setLinks((l) => ({ ...l, [id]: 'busy' }));
+    setTimeout(() => setLinks((l) => ({ ...l, [id]: 'done' })), 650 + Math.random() * 500);
+  };
+  const connectAll = () => CONNECTORS.forEach((c, i) => {
+    if (links[c.id] === 'done') return;
+    setTimeout(() => connect(c.id), i * 160);
+  });
+  const linked = CONNECTORS.filter((c) => links[c.id] === 'done').length;
+  const muse = MUSES.find((m) => m.id === museId) ?? MUSES[0];
+  const next = () => {
+    if (step === 0) setName(draft.trim().slice(0, 24) || name);
+    setStep((n) => Math.min(n + 1, STEPS.length - 1));
+  };
+  const title = (text: ReactNode) => (
+    <h1 ref={heading} tabIndex={-1} className="head text-[clamp(30px,4.5vw,44px)] leading-[1.08] text-ink outline-none">{text}</h1>
+  );
+
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <header className="mx-auto flex w-full max-w-3xl items-center gap-4 px-6 pt-8">
+        <Logo />
+        <ol className="flex flex-1 gap-1.5" aria-label={`Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}`}>
+          {STEPS.map((s, i) => (
+            <li key={s} className="flex-1">
+              <span className={cx('themed block h-1 rounded-full', i <= step ? 'bg-accent' : 'bg-line')} />
+              <span className={cx('mt-1.5 hidden font-ui text-[11px] font-bold sm:block', i === step ? 'text-ink' : 'text-muted')}>{s}</span>
+            </li>
+          ))}
+        </ol>
+        <button type="button" onClick={onSignOut} className="font-ui text-sm font-semibold text-muted hover:text-ink">Sign out</button>
+      </header>
+
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-6 pb-10 pt-12 sm:pt-16">
+        {step === 0 && (
+          <section>
+            {title(<>Good {partOfDay(now.getHours())}. <span className="font-serif font-normal italic tracking-normal">Let's set up your day.</span></>)}
+            <p className="mt-4 max-w-[52ch] text-lg text-muted">VEX reads your tasks, classes, meetings and email, and turns them into one plan for today.</p>
+            <label htmlFor="ob-name" className="mt-10 block font-ui text-sm font-bold text-ink">What should VEX call you?</label>
+            <input id="ob-name" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={24}
+              onKeyDown={(e) => { if (e.key === 'Enter') next(); }}
+              className="themed mt-2 w-full max-w-sm rounded-control border border-line bg-surface px-4 py-3 font-ui text-lg text-ink focus:border-accent focus:outline-none" />
+          </section>
+        )}
+
+        {step === 1 && (
+          <section>
+            {title('Connect your tools')}
+            <p className="mt-4 max-w-[52ch] text-lg text-muted">Pick where your day lives. VEX only reads from these, it never changes anything.</p>
+            <div className="mt-8 flex items-center justify-between">
+              <p className="font-ui text-sm font-semibold text-muted" aria-live="polite">{linked} of {CONNECTORS.length} connected</p>
+              {linked < CONNECTORS.length && <button type="button" onClick={connectAll} className="font-ui text-sm font-bold text-accent hover:underline">Connect all</button>}
+            </div>
+            <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+              {CONNECTORS.map((c) => {
+                const st = links[c.id] ?? 'idle';
+                return (
+                  <li key={c.id}>
+                    <button type="button" onClick={() => connect(c.id)} aria-pressed={st === 'done'}
+                      className={cx('themed flex w-full items-center gap-4 rounded-card border p-4 text-left',
+                        st === 'done' ? 'border-accent bg-accent-soft' : 'border-line bg-surface hover:border-muted')}>
+                      <span className={cx('themed grid size-11 shrink-0 place-items-center rounded-control', st === 'done' ? 'bg-accent text-on-accent' : 'bg-surface-2 text-ink')}>
+                        <Icon name={c.icon} />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-ui text-[15px] font-bold text-ink">{c.name}</span>
+                        <span className="block text-sm text-muted">{c.what}</span>
+                      </span>
+                      <span className={cx('flex items-center gap-1.5 font-ui text-xs font-bold', st === 'done' ? 'text-accent' : 'text-muted')}>
+                        {st === 'busy' && <span className="vex-spin size-3.5 rounded-full border-2 border-line border-t-accent" aria-hidden="true" />}
+                        {st === 'done' && <Icon name="check" className="size-4" strokeWidth={2.4} />}
+                        {st === 'idle' ? 'Connect' : st === 'busy' ? 'Connecting' : 'Connected'}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+
+        {step === 2 && (
+          <section>
+            {title('Choose your guide')}
+            <p className="mt-4 max-w-[52ch] text-lg text-muted">Your guide reads the day with you and points out what matters. You can change it any time.</p>
+            <div className="mt-8 flex items-center gap-5">
+              <div className="themed grid size-24 shrink-0 place-items-center rounded-full border border-line bg-accent-soft">
+                <img key={muse.id} src={`/avatars/${muse.id}.png`} alt="" className="pixel vex-pop size-16 object-contain" />
+              </div>
+              <div aria-live="polite">
+                <p className="head text-2xl text-ink">{muse.name}</p>
+                <p className="font-ui text-sm font-semibold text-accent">{muse.role}</p>
+              </div>
+            </div>
+            <div role="radiogroup" aria-label="Guide" className="mt-6 grid grid-cols-4 gap-2 sm:grid-cols-6">
+              {MUSES.map((m) => (
+                <button key={m.id} type="button" role="radio" aria-checked={m.id === museId} onClick={() => setMuse(m.id)}
+                  className={cx('themed flex flex-col items-center gap-1 rounded-control border p-2.5 font-ui text-[11px] font-bold',
+                    m.id === museId ? 'border-accent bg-accent-soft text-ink' : 'border-line bg-surface text-muted hover:text-ink')}>
+                  <img src={`/avatars/${m.id}.png`} alt="" className="pixel size-9 object-contain" />{m.name}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {step === 3 && (
+          <section>
+            {title('Pick a look')}
+            <p className="mt-4 max-w-[52ch] text-lg text-muted">Three designs, same plan. Switch later from the top bar.</p>
+            <div role="radiogroup" aria-label="Design" className="mt-8 grid gap-3 sm:grid-cols-3">
+              {THEMES.map((t) => (
+                <button key={t.id} type="button" role="radio" aria-checked={theme === t.id} onClick={() => setTheme(t.id)}
+                  className={cx('themed rounded-card border-2 p-1.5 text-left', theme === t.id ? 'border-accent' : 'border-transparent')}>
+                  <div data-theme={t.id} className="rounded-[calc(var(--radius-card)-2px)] bg-bg p-4">
+                    <div className="rounded-card border border-line bg-surface p-3 shadow-card">
+                      <p className="head text-lg leading-tight text-ink">Good morning, <span className="font-serif font-normal italic">{name}.</span></p>
+                      <div className="mt-3 flex items-center gap-2">
+                        <span className="size-6 rounded-full bg-accent" />
+                        <span className="h-1.5 flex-1 rounded-full bg-line" />
+                      </div>
+                      <div className="mt-2 h-1.5 w-2/3 rounded-full bg-surface-2" />
+                    </div>
+                  </div>
+                  <p className="mt-2 px-1.5 font-ui text-sm font-bold text-ink">{t.label}</p>
+                  <p className="px-1.5 pb-1 text-xs text-muted">{t.note}</p>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {step === 4 && (
+          <section className="flex flex-col items-start">
+            {title(<>You're all set, <span className="font-serif font-normal italic tracking-normal">{name}.</span></>)}
+            <ul className="mt-8 space-y-3 font-ui text-[15px] font-semibold text-ink">
+              <li className="flex items-center gap-3"><Icon name="check" className="size-5 text-accent" strokeWidth={2.2} />{linked ? `${linked} of ${CONNECTORS.length} tools connected` : 'Your tools are ready'}</li>
+              <li className="flex items-center gap-3"><img src={`/avatars/${muse.id}.png`} alt="" className="pixel size-5 object-contain" />{muse.name} will guide you today</li>
+              <li className="flex items-center gap-3"><Icon name="check" className="size-5 text-accent" strokeWidth={2.2} />{THEMES.find((t) => t.id === theme)?.label} design</li>
+            </ul>
+            <button type="button" onClick={onBuild}
+              className="themed mt-12 rounded-control bg-accent px-8 py-4 font-ui text-lg font-bold text-on-accent shadow-card hover:opacity-90">
+              What do I have to do today?
+            </button>
+          </section>
+        )}
+
+        {step < 4 && (
+          <div className="mt-auto flex items-center gap-3 pt-12">
+            {step > 0 && <button type="button" onClick={() => setStep((n) => n - 1)} className="themed rounded-control px-4 py-3 font-ui font-semibold text-ink hover:bg-surface-2">Back</button>}
+            <button type="button" onClick={next} className="themed ml-auto rounded-control bg-accent px-6 py-3 font-ui font-bold text-on-accent hover:opacity-90">Continue</button>
+          </div>
+        )}
+        {step < 4 && (
+          <button type="button" onClick={onBuild} className="mt-4 self-end font-ui text-sm font-semibold text-muted hover:text-ink">Skip to my plan</button>
+        )}
+      </main>
+    </div>
+  );
+}
+
+// Shown while the brief is gathered: each source ticks off in turn, then the plan opens.
+const BUILD_STEPS = ['Reading Todoist', 'Checking Trello projects', 'Pulling Canvas assignments', 'Reading Google Calendar', 'Reading Outlook', 'Sorting Gmail', 'Writing your plan'];
+
+function Building({ done, onFinish, museId }: { done: boolean; onFinish: () => void; museId: MuseId }) {
+  const [at, setAt] = useState(0);
+  const last = BUILD_STEPS.length - 1;
+  useEffect(() => {
+    if (at < last) { const id = setTimeout(() => setAt((n) => n + 1), 520); return () => clearTimeout(id); }
+    if (at === last && done) { const id = setTimeout(() => setAt(last + 1), 300); return () => clearTimeout(id); }
+    if (at > last) { const id = setTimeout(onFinish, 450); return () => clearTimeout(id); }
+  }, [at, done, last, onFinish]);
   return (
     <main className="grid min-h-dvh place-items-center px-6">
-      <div className="flex max-w-xl flex-col items-center text-center">
-        <Logo size="size-20" />
-        <h1 className="head mt-8 text-[clamp(36px,6vw,56px)] leading-[1.05] text-ink">
-          Good {partOfDay(now.getHours())}, <span className="font-serif font-normal italic tracking-normal">{name}.</span>
-        </h1>
-        <button type="button" onClick={onStart} autoFocus
-          className="themed mt-10 rounded-control bg-accent px-8 py-4 font-ui text-lg font-bold text-on-accent shadow-card hover:opacity-90">
-          What do I have to do today?
-        </button>
-        <button type="button" onClick={onSignOut} className="mt-6 font-ui text-sm font-semibold text-muted hover:text-ink">Sign out</button>
+      <div className="w-full max-w-sm">
+        <div className="flex items-center gap-4">
+          <div className="themed grid size-14 place-items-center rounded-full border border-line bg-accent-soft">
+            <img src={`/avatars/${museId}.png`} alt="" className="pixel vex-bob size-10 object-contain" />
+          </div>
+          <h1 className="head text-2xl text-ink">Building your plan</h1>
+        </div>
+        <ol className="mt-8 space-y-3" aria-live="polite">
+          {BUILD_STEPS.map((label, i) => (
+            <li key={label} className={cx('flex items-center gap-3 font-ui text-[15px] font-semibold transition-opacity duration-300', i <= at ? 'opacity-100' : 'opacity-30')}>
+              <span className="grid size-5 shrink-0 place-items-center">
+                {i < at ? <Icon name="check" className="size-5 text-accent" strokeWidth={2.4} />
+                  : i === at ? <span className="vex-spin size-4 rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
+                  : <span className="size-1.5 rounded-full bg-muted" />}
+              </span>
+              <span className={i < at ? 'text-ink' : 'text-muted'}>{label}{i === at ? '…' : ''}</span>
+            </li>
+          ))}
+        </ol>
       </div>
     </main>
   );
@@ -830,9 +1032,9 @@ function ProjectsSection({ projects }: { projects: Projects | null | undefined }
   );
 }
 
-function SchoolSection({ school, source }: { school: School; source?: Source }) {
+function SchoolSection({ school }: { school: School }) {
   const [all, setAll] = useState(false);
-  const { assignments, announcements } = school;
+  const { assignments } = school;
   const shown = all ? assignments : assignments.slice(0, 6);
   return (
     <div className="space-y-8">
@@ -862,28 +1064,6 @@ function SchoolSection({ school, source }: { school: School; source?: Source }) 
           </>
         ) : (
           <p className="mt-2 text-muted">Nothing due on Canvas in the next two weeks.</p>
-        )}
-      </div>
-      <div>
-        <h3 className="font-ui text-sm font-bold text-ink">Announcements, last 7 days</h3>
-        {!source?.configured ? (
-          <p className="mt-2 text-sm text-muted">To see announcements, copy each course's RSS feed link from its Announcements page into Vercel as <code className="font-ui font-semibold text-ink">CANVAS_ANNOUNCEMENT_FEEDS</code>, separated by commas.</p>
-        ) : !source.ok && !announcements.length ? (
-          <p className="mt-2 text-sm text-warn">Canvas announcements could not be loaded. Check that the feed links in Vercel are still current.</p>
-        ) : announcements.length ? (
-          <ul className="mt-1">
-            {announcements.map((a, i) => (
-              <li key={a.posted + i} className="border-b border-line py-3.5 last:border-b-0 themed">
-                <p className="font-medium text-ink">
-                  {a.url ? <a href={a.url} target="_blank" rel="noreferrer" className="hover:text-accent hover:underline">{a.title}</a> : a.title}
-                </p>
-                <p className="mt-0.5 font-ui text-xs font-semibold text-muted">{[a.course, a.postedLabel].filter(Boolean).join(', ')}</p>
-                {a.excerpt && <p className="mt-1.5 text-sm text-muted">{a.excerpt}</p>}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-2 text-muted">No announcements this week.</p>
         )}
       </div>
     </div>
@@ -1070,8 +1250,9 @@ export default function App() {
   const [password, setPassword] = useState<string | null>(() => sessionStorage.getItem(KEY.password));
   const [notice, setNotice] = useState('');
   const [brief, setBrief] = useState<BriefState>({ phase: 'loading' });
-  // Nothing is fetched until the start button is pressed, even after a reload.
-  const [started, setStarted] = useState(false);
+  // Signing in opens the demo onboarding; nothing is fetched until "Build" is pressed, even after a reload.
+  const [stage, setStage] = useState<'onboarding' | 'building' | 'ready'>('onboarding');
+  const started = stage !== 'onboarding';
   const [nav, setNav] = useState<NavId>('brief');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const now = useNow(30_000);
@@ -1090,7 +1271,7 @@ export default function App() {
     request.current++;
     window.speechSynthesis?.cancel();
     setPassword(null);
-    setStarted(false);
+    setStage('onboarding');
     setNotice(msg);
   }, []);
 
@@ -1130,7 +1311,7 @@ export default function App() {
     return { todos, events };
   }, [data]);
 
-  const school: School = data?.school ?? { assignments: [], announcements: [] };
+  const school: School = data?.school ?? { assignments: [] };
   const doneCount = plan.todos.filter((t) => done.includes(entryKey(t))).length;
   const ctx: DayContext | null = data ? {
     focus: plan.todos[0] ?? null, events: plan.events, tasks: plan.todos.slice(1),
@@ -1178,9 +1359,17 @@ export default function App() {
     return bits.join(' ');
   }, [data, plan, school, part, profile.name, weather]);
   const minutes = Math.max(1, Math.round(script.split(/\s+/).length / 160));
+  const finishBuild = useCallback(() => { setStage('ready'); window.scrollTo(0, 0); }, []);
 
-  if (password && !started) {
-    return <Start name={profile.name} onStart={() => { setStarted(true); window.scrollTo(0, 0); }} onSignOut={() => signOut()} />;
+  if (password && stage === 'onboarding') {
+    return (
+      <Onboarding name={profile.name} setName={(n) => setProfile((p) => ({ ...p, name: n }))}
+        museId={profile.muse} setMuse={(m) => setProfile((p) => ({ ...p, muse: m }))}
+        theme={theme} setTheme={setTheme} onBuild={() => setStage('building')} onSignOut={() => signOut()} />
+    );
+  }
+  if (password && stage === 'building') {
+    return <Building done={brief.phase !== 'loading'} museId={profile.muse} onFinish={finishBuild} />;
   }
   if (!password) {
     return <SignIn notice={notice} onSignedIn={(pw) => { sessionStorage.setItem(KEY.password, pw); setNotice(''); setPassword(pw); }} />;
@@ -1255,7 +1444,7 @@ export default function App() {
 
               <section aria-labelledby="school" className="scroll-mt-24">
                 <SectionHead id="school" title="School" aside={school.assignments.length ? plural(school.assignments.length, 'assignment') : undefined} />
-                <SchoolSection school={school} source={data?.sources.find((x) => x.name === 'Canvas announcements')} />
+                <SchoolSection school={school} />
               </section>
 
               <section aria-labelledby="rhythm" className="scroll-mt-24">

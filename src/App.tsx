@@ -140,7 +140,6 @@ const SOURCE_NAMES: Record<string, string> = {
   Outlook: 'Babson calendar',
 };
 const sourceName = (s: string) => SOURCE_NAMES[s] ?? s;
-const sourceList = (a: string[]) => a.map(sourceName).join(' and ');
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
 function useWeather(): Weather | null | 'error' {
@@ -271,6 +270,79 @@ function weatherIcon(code: number): IconName {
   if ([71, 73, 75, 77, 85, 86].includes(code)) return 'snow';
   if (code >= 51) return 'rain';
   return 'cloud';
+}
+
+/* ============================================================
+   Connector marks, drawn inline on a 48px grid
+   ============================================================ */
+
+function TodoistLogo({ className = 'size-8' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+      <rect width="48" height="48" rx="11" fill="#E44332" />
+      <path d="M11 17.5 18 21.5 37 10.5M11 25.5 18 29.5 37 18.5M11 33.5 18 37.5 37 26.5" fill="none" stroke="#fff" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function TrelloLogo({ className = 'size-8' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+      <rect width="48" height="48" rx="10" fill="#0C66E4" />
+      <rect x="9" y="9" width="13" height="27" rx="3" fill="#fff" />
+      <rect x="26" y="9" width="13" height="17" rx="3" fill="#fff" />
+    </svg>
+  );
+}
+
+function CanvasLogo({ className = 'size-8' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+      <g fill="#E4002B"><circle cx="41.0" cy="24.0" r="2.9" /><circle cx="36.0" cy="36.0" r="2.9" /><circle cx="24.0" cy="41.0" r="2.9" /><circle cx="12.0" cy="36.0" r="2.9" /><circle cx="7.0" cy="24.0" r="2.9" /><circle cx="12.0" cy="12.0" r="2.9" /><circle cx="24.0" cy="7.0" r="2.9" /><circle cx="36.0" cy="12.0" r="2.9" /></g>
+      <circle cx="24" cy="24" r="9.5" fill="none" stroke="#E4002B" strokeWidth="5" />
+    </svg>
+  );
+}
+
+function GoogleCalendarLogo({ className = 'size-8' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+      <path d="M36 6H10a4 4 0 0 0-4 4v26h6V12h24Z" fill="#4285F4" />
+      <path d="M12 36H6v2a4 4 0 0 0 4 4h2Z" fill="#188038" />
+      <path d="M36 42H12v-6h24Z" fill="#34A853" />
+      <path d="M42 12v24h-6V12Z" fill="#FBBC04" />
+      <path d="M36 6v6h6V10a4 4 0 0 0-4-4Z" fill="#1967D2" />
+      <path d="M36 36h6l-6 6Z" fill="#EA4335" />
+      <rect x="12" y="12" width="24" height="24" fill="#fff" />
+      <text x="24" y="31" textAnchor="middle" fontFamily="Manrope, sans-serif" fontWeight="800" fontSize="14" fill="#4285F4">31</text>
+    </svg>
+  );
+}
+
+// Source names from the API, and onboarding connector ids, both map to a mark.
+const LOGOS: Record<string, typeof TodoistLogo> = {
+  Todoist: TodoistLogo, todoist: TodoistLogo,
+  Trello: TrelloLogo, trello: TrelloLogo,
+  Canvas: CanvasLogo, canvas: CanvasLogo,
+  'Google (personal)': GoogleCalendarLogo, 'Google (business)': GoogleCalendarLogo, gcal: GoogleCalendarLogo,
+  Outlook: OutlookLogo, outlook: OutlookLogo,
+  Gmail: GmailLogo, gmail: GmailLogo,
+};
+
+function SourceLogo({ name, className = 'size-4' }: { name: string; className?: string }) {
+  const Mark = LOGOS[name];
+  return Mark ? <Mark className={cx('shrink-0', className)} /> : null;
+}
+
+// "Todoist and Trello", each name led by its mark.
+function SourceNames({ sources }: { sources: string[] }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 align-middle">
+      {sources.map((src) => (
+        <span key={src} className="inline-flex items-center gap-1"><SourceLogo name={src} className="size-3.5" />{sourceName(src)}</span>
+      ))}
+    </span>
+  );
 }
 
 /* ============================================================
@@ -441,8 +513,13 @@ function Onboarding({ name, setName, museId, setMuse, theme, setTheme, onBuild, 
                     <button type="button" onClick={() => connect(c.id)} aria-pressed={st === 'done'}
                       className={cx('themed flex w-full items-center gap-4 rounded-card border p-4 text-left',
                         st === 'done' ? 'border-accent bg-accent-soft' : 'border-line bg-surface hover:border-muted')}>
-                      <span className={cx('themed grid size-11 shrink-0 place-items-center rounded-control', st === 'done' ? 'bg-accent text-on-accent' : 'bg-surface-2 text-ink')}>
-                        <Icon name={c.icon} />
+                      <span className="relative grid size-12 shrink-0 place-items-center rounded-control border border-line bg-white">
+                        <SourceLogo name={c.id} className="size-8" />
+                        {st === 'done' && (
+                          <span className="absolute -bottom-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-accent text-on-accent ring-2 ring-surface">
+                            <Icon name="check" className="size-3" strokeWidth={3} />
+                          </span>
+                        )}
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block font-ui text-[15px] font-bold text-ink">{c.name}</span>
@@ -542,7 +619,15 @@ function Onboarding({ name, setName, museId, setMuse, theme, setTheme, onBuild, 
 }
 
 // Shown while the brief is gathered: each source ticks off in turn, then the plan opens.
-const BUILD_STEPS = ['Reading Todoist', 'Checking Trello projects', 'Pulling Canvas assignments', 'Reading Google Calendar', 'Reading Outlook', 'Sorting Gmail', 'Writing your plan'];
+const BUILD_STEPS: { label: string; logo?: string }[] = [
+  { label: 'Reading Todoist', logo: 'todoist' },
+  { label: 'Checking Trello projects', logo: 'trello' },
+  { label: 'Pulling Canvas assignments', logo: 'canvas' },
+  { label: 'Reading Google Calendar', logo: 'gcal' },
+  { label: 'Reading Outlook', logo: 'outlook' },
+  { label: 'Sorting Gmail', logo: 'gmail' },
+  { label: 'Writing your plan' },
+];
 
 function Building({ done, onFinish, museId }: { done: boolean; onFinish: () => void; museId: MuseId }) {
   const [at, setAt] = useState(0);
@@ -562,13 +647,14 @@ function Building({ done, onFinish, museId }: { done: boolean; onFinish: () => v
           <h1 className="head text-2xl text-ink">Building your plan</h1>
         </div>
         <ol className="mt-8 space-y-3" aria-live="polite">
-          {BUILD_STEPS.map((label, i) => (
+          {BUILD_STEPS.map(({ label, logo }, i) => (
             <li key={label} className={cx('flex items-center gap-3 font-ui text-[15px] font-semibold transition-opacity duration-300', i <= at ? 'opacity-100' : 'opacity-30')}>
               <span className="grid size-5 shrink-0 place-items-center">
                 {i < at ? <Icon name="check" className="size-5 text-accent" strokeWidth={2.4} />
                   : i === at ? <span className="vex-spin size-4 rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
                   : <span className="size-1.5 rounded-full bg-muted" />}
               </span>
+              {logo ? <SourceLogo name={logo} className="size-5" /> : <Logo size="size-5" />}
               <span className={i < at ? 'text-ink' : 'text-muted'}>{label}{i === at ? '…' : ''}</span>
             </li>
           ))}
@@ -803,7 +889,7 @@ function Rhythm({ events, savedKeys, toggleSave }: { events: Entry[]; savedKeys:
             <p className="font-ui text-sm font-bold tabular-nums text-ink">{e.time ?? 'All day'}</p>
             <div className="min-w-0">
               <p className="font-medium text-ink">{e.title}</p>
-              <p className="mt-0.5 font-ui text-xs font-semibold text-muted">{sourceList(e.sources)}</p>
+              <p className="mt-0.5 font-ui text-xs font-semibold text-muted"><SourceNames sources={e.sources} /></p>
               {e.flag && <p className="mt-2 flex gap-2 text-sm text-ink"><Icon name="flag" className="mt-0.5 size-4 shrink-0 text-accent" />{e.flag}</p>}
             </div>
             <SaveToggle saved={savedKeys.includes(entryKey(e))} onToggle={() => toggleSave(e)} title={e.title} />
@@ -839,7 +925,7 @@ function TodoList({ tasks, done, toggleDone, savedKeys, toggleSave }: {
               <span className="min-w-0 flex-1">
                 <span className={cx('strike text-ink', isDone && 'done')}>{t.title}</span>
                 <span className="mt-0.5 block font-ui text-xs font-semibold text-muted">
-                  {t.overdue ? <span className="text-warn">Overdue</span> : t.time ?? 'Anytime'} · {sourceList(t.sources)}
+                  {t.overdue ? <span className="text-warn">Overdue</span> : t.time ?? 'Anytime'}<span className="mx-1.5">·</span><SourceNames sources={t.sources} />
                 </span>
               </span>
             </label>
@@ -1220,7 +1306,10 @@ function SourcesCard({ sources }: { sources: Source[] }) {
       <ul className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
         {shown.map((s) => (
           <li key={s.name} className="flex items-center gap-2 font-ui text-[13px] font-semibold text-ink" title={!s.configured ? 'Not set up' : s.ok ? 'Connected' : "Couldn't reach"}>
-            <span aria-hidden="true" className={cx('size-2 shrink-0 rounded-full', !s.configured ? 'border border-muted' : s.ok ? 'bg-good' : 'bg-warn')} />
+            <span className="relative shrink-0">
+              <SourceLogo name={s.name} className="size-5" />
+              <span aria-hidden="true" className={cx('absolute -bottom-0.5 -right-0.5 size-2 rounded-full ring-2 ring-surface', !s.configured ? 'bg-line' : s.ok ? 'bg-good' : 'bg-warn')} />
+            </span>
             <span className="truncate">{sourceName(s.name)}</span>
             <span className="sr-only">{!s.configured ? 'not set up' : s.ok ? 'connected' : 'could not be reached'}</span>
           </li>
@@ -1507,12 +1596,12 @@ export default function App() {
 
               <section aria-labelledby="projects" className="scroll-mt-24">
                 <SectionHead id="projects" title="Projects in progress"
-                  aside={data?.projects?.cards.length ? `${data.projects.board}, ${plural(data.projects.cards.length, 'card')}` : undefined} />
+                  aside={<span className="inline-flex items-center gap-1.5"><TrelloLogo className="size-4" />{data?.projects?.cards.length ? `${data.projects.board}, ${plural(data.projects.cards.length, 'card')}` : 'Trello'}</span>} />
                 <ProjectsSection projects={data?.projects} />
               </section>
 
               <section aria-labelledby="school" className="scroll-mt-24">
-                <SectionHead id="school" title="School" aside={school.assignments.length ? plural(school.assignments.length, 'assignment') : undefined} />
+                <SectionHead id="school" title="School" aside={<span className="inline-flex items-center gap-1.5"><CanvasLogo className="size-4" />{school.assignments.length ? plural(school.assignments.length, 'assignment') : 'Canvas'}</span>} />
                 <SchoolSection school={school} />
               </section>
 

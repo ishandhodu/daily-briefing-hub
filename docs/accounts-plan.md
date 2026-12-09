@@ -34,43 +34,32 @@ Branch: `accounts`. `main` is production: every push to `main` deploys https://i
 
 ## Step 1: where it stands
 
-Done, not yet tested:
-- Installed `better-auth` and `pg`; dev dependencies `@electric-sql/pglite` and `@electric-sql/pglite-socket` (an in-process Postgres for local tests, since this machine has no Postgres or Docker).
-- `lib/db.js`: `getPool(env)` (a `pg` pool from `DATABASE_URL`), plus `APP_SCHEMA` for VEX's two tables:
-  - `vex_state (user_id, data jsonb)` for profile, theme, ticked tasks and saved items
-  - `vex_briefing (user_id, day, input_hash, payload jsonb, model_calls)`, one row per person per day
-- `lib/accounts.js`:
-  - `makeAuth(pool, env)`: Better Auth with Google, 30-day sessions
-  - `makeSchemaCheck(auth, pool)`: creates missing Better Auth and VEX tables once per server instance, so no separate migration step is needed
-  - `accounts(env)`: the shared instance
-  - `userFrom(auth, req)`: the signed-in user, or `null`
+Code done and tested locally; not yet tried with a real Google client or on Vercel.
 
-Was about to run a quick test: start PGlite with `PGLiteSocketServer` on a local port, point a `pg.Pool` (max 1) at it, run the schema check, mount `toNodeHandler(auth)` on an `http` server, and confirm `GET /api/auth/get-session` returns `null` and `POST /api/auth/sign-in/social` returns a Google URL. Note: macOS has no `timeout` command.
+- Quick test passed: Better Auth on PGlite creates its tables and VEX's, `GET /api/auth/get-session` returns `null`, and `POST /api/auth/sign-in/social` returns a Google URL with `redirect_uri` `<BETTER_AUTH_URL>/api/auth/callback/google`.
+- `lib/db.js`: `getPool(env)` and `APP_SCHEMA` (`vex_state`, `vex_briefing`).
+- `lib/accounts.js`: `makeAuth`, `makeSchemaCheck`, `accounts()`, `userFrom`, plus `currentUser(req)` (schema check, then session) and `isOwner(email, OWNER_EMAILS)`.
+- `api/auth/[...all].js`: Better Auth's handler, after the schema check. Returns a plain 500 if the database is unreachable.
+- `lib/store.js`: `makeStore(pool)` with `getState`, `putState` (cleans input, merges profile, replaces a day's ticks or saves, keeps 60 days, refuses state over 256 KB), `getBrief`, `putBrief`.
+- `api/me.js`: `GET` returns `{user, state}` (`state` is `null` the first time); `PUT` saves and returns the merged state.
+- `api/briefing.js`: session user (injected `getUser`), non-owners get a source-free env, one saved brief per person per day (returned unless `refresh: true`), summary reused when the input hash matches, cap from `BRIEF_DAILY_LIMIT`. Model calls are counted when attempted, including failed ones. A failed save is logged and the brief is still returned.
+- Removed `api/login.js` and `checkPassword`; `readBody` stays in `lib/auth.js`.
+- Front end (`src/App.tsx`):
+  - "Continue with Google" replaces the password form; mascot and intro panel kept. `?error=` from a failed callback shows a plain message and is removed from the address bar.
+  - Loads `/api/me` directly (a 401 means signed out), which saves a round trip over `get-session` first.
+  - First sign-in: the account is seeded from the old localStorage keys (or the Google first name), then those keys are removed so another person on the same browser doesn't inherit them. Theme is still cached in localStorage so the sign-in page has the right look.
+  - Changes are saved with a debounced `PUT` (800 ms, and right away when the tab is hidden). Only changed fields and days are sent.
+  - No more pruning on the client. Refresh and "Try again" send `refresh: true`. Sign out waits for the last save, then calls Better Auth.
+  - The intro runs when `onboarded` is false; finishing it saves `onboarded: true`. "Replay the intro" is in the menu.
+- Tests: 142 passing (118 at the start). New: `test/accounts.test.js` (PGlite, real HTTP), `test/store.test.js` (PGlite), `test/me.test.js`, plus the briefing caching, cap and owner tests in `test/api.test.js`. Shared helper `test/helpers/pglite.js`. `npm test` now runs `test/*.test.js` only.
+- Also ran the real default exports end to end on PGlite through `DATABASE_URL`: signed out gives 401, first `/api/me` gives `state: null`, the seed `PUT` saves, a non-owner gets "No tools connected yet." and it is saved for the day, sign-out works.
+- README and `.env.example` updated.
 
-Still to do in step 1:
-- [ ] `api/auth/[...all].js`: `export default toNodeHandler(accounts().auth)` (call `ensureSchema()` first).
-- [ ] `lib/store.js`: `getState`, `putState` (merge, size limits; keep about 60 days of ticked and saved items), `getBrief`, `putBrief`.
-- [ ] `api/me.js`: `GET` returns the user and their saved state; `PUT` saves profile, theme, ticked and saved items.
-- [ ] `api/briefing.js`:
-  - Replace the password check with the session user, injected as `getUser` so tests can stub it.
-  - Give non-owners a source-free env.
-  - Add daily caching, the input hash, the daily cap, and `refresh: true` from the Refresh button.
-- [ ] Delete `api/login.js` and `checkPassword`. Keep `readBody`.
-- [ ] Front end (`src/App.tsx`):
-  - The sign-in page's form becomes a "Continue with Google" button. Keep the mascot and intro panel.
-  - Show `?error=` from a failed callback.
-  - Load the session, then `/api/me`.
-  - If the server has no state yet, seed it from the old localStorage keys (`museTheme`, `museProfile`, `museDone:v1`, `museSaved:v1`).
-  - Save changes with a debounced `PUT`.
-  - Stop pruning old days on the client.
-  - Refresh sends `refresh: true`.
-  - Sign out calls Better Auth.
-  - Onboarding runs on first sign-in only, plus the Replay menu item.
-- [ ] Tests:
-  - Update `test/api.test.js` to the injected `getUser`.
-  - Add store tests against PGlite.
-  - Keep all existing tests passing (118 at the start of this step).
-- [ ] Update `README.md` and `.env.example`.
+To check once the setup below is done (on a Vercel preview, before merging):
+- [ ] Vercel routes `/api/auth/*` to `api/auth/[...all].js` (catch-all file name). If not, add a rewrite in `vercel.json`.
+- [ ] A real Google sign-in completes and lands back on `/`.
+- [ ] Preview URLs: Better Auth only trusts `BETTER_AUTH_URL` as an origin, so sign-in on a preview needs `BETTER_AUTH_URL` set to that preview's address (or `trustedOrigins` added in `makeAuth`). The Google client also needs that preview's callback URL.
+- [ ] Neon's pooled connection string works with `pg` from functions (use the `-pooler` host).
 
 ## Setup the owner has to do (needed before merging to main)
 

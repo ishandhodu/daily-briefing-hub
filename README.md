@@ -1,6 +1,6 @@
 # Daily Briefing Hub
 
-VEX: a personal daily brief behind a password gate. Once signed in, it pulls today's tasks, events and email from Todoist, Trello, Canvas, my calendars and Gmail and lays them out as one report: a focus task, the day's events, small checkable tasks, an inbox summary, the weather and an evening reflection question. A React + TypeScript front end (Vite, Tailwind CSS v4) plus Vercel Node functions. Nothing is stored on the server.
+VEX: a personal daily brief. You sign in with Google; it then pulls today's tasks, events and email from Todoist, Trello, Canvas, my calendars and Gmail and lays them out as one report: a focus task, the day's events, small checkable tasks, an inbox summary, the weather and an evening reflection question. A React + TypeScript front end (Vite, Tailwind CSS v4) plus Vercel Node functions, with accounts and saved state in Postgres (Neon).
 
 Live: https://ishan-briefing-hub.vercel.app
 
@@ -11,7 +11,7 @@ The briefing uses OpenRouter with `deepseek/deepseek-v4.1-flash-1017` (the class
     npm install
     npm test
 
-Needs Node 22 or newer.
+Needs Node 22 or newer. The account and storage tests run against PGlite, an in-process Postgres, so no database or Docker is needed.
 
 ## Run locally
 
@@ -23,13 +23,21 @@ Needs Node 22 or newer.
 
 `vercel dev` reads `.env`. It is gitignored; only `.env.example` is committed.
 
+Locally you need a Postgres `DATABASE_URL` (a Neon branch works) and a Google OAuth client with `http://localhost:3000/api/auth/callback/google` as a redirect URI. The tables are created on the first request; there is no migration step.
+
 ## Environment variables
 
 Set these in `.env` locally and in Vercel for the deployed site.
 
 | Name | Where to get it |
 |---|---|
-| `APP_PASSWORD` | Chosen by me |
+| `DATABASE_URL` | Set by Vercel when Neon Postgres is added under Storage |
+| `GOOGLE_CLIENT_ID` | Google Cloud Console -> APIs & Services -> Credentials -> OAuth client ID (Web application) |
+| `GOOGLE_CLIENT_SECRET` | Same OAuth client |
+| `BETTER_AUTH_SECRET` | Any long random string, e.g. `openssl rand -base64 32` |
+| `BETTER_AUTH_URL` | The site's address, e.g. `https://ishan-briefing-hub.vercel.app` |
+| `OWNER_EMAILS` | Comma-separated emails that get the tools below. Everyone else gets an empty brief for now. |
+| `BRIEF_DAILY_LIMIT` | Optional. Model calls per person per day (default 10) |
 | `OPENROUTER_API_KEY` | OpenRouter key (class key) |
 | `TODOIST_TOKEN` | Todoist: Settings -> Integrations -> Developer |
 | `TRELLO_KEY` | trello.com/power-ups/admin |
@@ -41,6 +49,8 @@ Set these in `.env` locally and in Vercel for the deployed site.
 | `GMAIL_USER` | The Gmail address to read |
 | `GMAIL_APP_PASSWORD` | myaccount.google.com/apppasswords (needs 2-Step Verification) |
 
+The tool keys below are the owner's. Only people in `OWNER_EMAILS` get them; anyone else who signs in sees "No tools connected yet." until per-person connectors exist.
+
 Outlook is optional. If it isn't connected, school meetings are left out.
 
 Gmail is optional too. The hub reads every inbox tab (Primary, Promotions, Social, Updates) from the last 24 hours, up to 50 emails, read-only, and sends only the sender, subject and the first 200 characters of each email to the model. Delete the app password in Google to cut off access at any time.
@@ -49,7 +59,9 @@ Weather comes from Open-Meteo (free, no key). The browser asks once for your loc
 
 ## Interface
 
-After signing in, a short onboarding walks through five steps: your name, connecting tools, choosing a guide, picking a design, and **What do I have to do today?** A "Building your plan" screen then ticks through each source while the brief is gathered. Nothing is fetched until that button is pressed, and reloading starts the walkthrough again, which keeps a demo on cue. **Skip to my plan** jumps straight there.
+On a person's first sign-in, a short onboarding walks through five steps: your name, connecting tools, choosing a guide, picking a design, and **What do I have to do today?** A "Building your plan" screen then ticks through each source while the brief is gathered. **Skip to my plan** jumps straight there. After that, VEX opens straight to the brief; **Replay the intro** in the menu runs the walkthrough again for a demo.
+
+Each person gets one saved brief per day. Opening VEX shows the saved copy; only **Refresh brief** builds a new one, and if nothing changed since the saved copy, the model isn't asked again. Model calls are capped per person per day (`BRIEF_DAILY_LIMIT`); past the cap, Refresh shows the raw list.
 
 The onboarding is for demos. Name, guide and design are real settings. The connector step is for show: every connector with keys in Vercel is read no matter what is clicked there.
 
@@ -66,4 +78,4 @@ The front end lives in `src/App.tsx` and `src/index.css`. It has no component or
 - **Your guide**: pick one of 12 pixel avatars (in `public/avatars/`). Each one reads the same day differently, for example Scarlet points at emails that need a reply and Grub at overdue work.
 - Bookmarked items show under **Saved for today**.
 
-Theme, name, guide, ticks and saved items stay in this browser only (localStorage), and ticks and saves reset each day. The password is kept in sessionStorage for the tab. No email content is stored.
+Theme, name, guide, ticks and saved items are saved to your account, so they follow you between devices. Ticks and saves are kept for 60 days. The day's brief is saved too, including its email summary and the sender and subject of each listed email; email bodies are never stored. The first time you sign in, settings already in this browser from before accounts are copied to your account and then removed from the browser.

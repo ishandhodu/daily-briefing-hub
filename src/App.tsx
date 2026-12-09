@@ -49,8 +49,9 @@ interface Weather { place: string; temp: number; high: number; low: number; code
    ============================================================ */
 
 const QUESTION = 'What do I have to do today?';
+// Browser storage. Only the theme is still kept here; the rest lives on the server.
+// The old keys are read once, on a person's first sign-in, then removed.
 const KEY = {
-  password: 'hubPassword',
   theme: 'museTheme',
   profile: 'museProfile',
   done: 'museDone:',
@@ -120,6 +121,74 @@ function usePersistent<T>(key: string, initial: T) {
     try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ }
   }, [key, value]);
   return [value, setValue] as const;
+}
+
+type SavedItem = { key: string; title: string; time: string | null };
+type Profile = { name: string; muse: MuseId };
+interface ServerState {
+  theme?: Theme;
+  profile?: Partial<Profile>;
+  onboarded?: boolean;
+  done?: Record<string, string[]>;
+  saved?: Record<string, SavedItem[]>;
+}
+interface Account { name: string; email: string; image: string | null }
+
+const SIGN_IN_ERRORS: Record<string, string> = {
+  access_denied: 'Sign-in was cancelled.',
+};
+const signInError = (code: string) => SIGN_IN_ERRORS[code] ?? "Sign-in didn't work. Try again.";
+
+// Saves changes to /api/me a moment after the last one, and right away when the tab is hidden.
+function useServerSave(onSignedOut: () => void) {
+  const pending = useRef<ServerState>({});
+  const timer = useRef<number | undefined>(undefined);
+  const flush = useCallback(async (): Promise<void> => {
+    window.clearTimeout(timer.current);
+    const body = pending.current;
+    if (!Object.keys(body).length) return;
+    pending.current = {};
+    return fetch('/api/me', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true })
+      .then((res) => {
+        if (res.status === 401) onSignedOut();
+        else if (res.status >= 500) pending.current = mergePatch(body, pending.current); // goes with the next change
+      })
+      .catch(() => { pending.current = mergePatch(body, pending.current); });
+  }, [onSignedOut]);
+  const save = useCallback((patch: ServerState) => {
+    pending.current = mergePatch(pending.current, patch);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => { void flush(); }, 800);
+  }, [flush]);
+  const drop = useCallback(() => { window.clearTimeout(timer.current); pending.current = {}; }, []);
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden') void flush(); };
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  }, [flush]);
+  return { save, flush, drop };
+}
+
+function mergePatch(a: ServerState, b: ServerState): ServerState {
+  return {
+    ...a, ...b,
+    ...((a.profile || b.profile) && { profile: { ...a.profile, ...b.profile } }),
+    ...((a.done || b.done) && { done: { ...a.done, ...b.done } }),
+    ...((a.saved || b.saved) && { saved: { ...a.saved, ...b.saved } }),
+  };
+}
+
+// What a person had in this browser before accounts, used once to fill in their new account.
+function localSeed(account: Account): ServerState {
+  const firstName = account.name.split(' ')[0] || '';
+  const old = readStore<Partial<Profile>>(KEY.profile, {});
+  return {
+    theme: readStore<Theme>(KEY.theme, 'focus'),
+    profile: { name: old.name || firstName, muse: old.muse || 'ward' },
+    done: readStore<Record<string, string[]>>(KEY.done + 'v1', {}),
+    saved: readStore<Record<string, SavedItem[]>>(KEY.saved + 'v1', {}),
+    onboarded: false,
+  };
 }
 
 function useNow(everyMs: number) {
@@ -426,8 +495,7 @@ function IconButton({ label, icon, onClick, active = false, className = '' }: { 
    Sign in
    ============================================================ */
 
-function SignIn({ onSignedIn, notice }: { onSignedIn: (pw: string) => void; notice: string }) {
-  const [pw, setPw] = useState('');
+function SignIn({ notice }: { notice: string }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(notice);
   // What VEX says: the next of BUBBLE_LINES every few seconds, or a reply right after a poke.
@@ -436,23 +504,25 @@ function SignIn({ onSignedIn, notice }: { onSignedIn: (pw: string) => void; noti
     const id = window.setTimeout(() => setTalk((t) => ({ ...t, line: t.line + 1, poked: false })), talk.poked ? 2400 : 3800);
     return () => window.clearTimeout(id);
   }, [talk]);
+  useEffect(() => setMsg(notice), [notice]);
   const said = talk.poked ? POKE_LINES[(talk.poke - 1) % POKE_LINES.length] : BUBBLE_LINES[talk.line % BUBBLE_LINES.length];
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (busy || !pw) return;
+  const continueWithGoogle = async () => {
+    if (busy) return;
     setBusy(true);
     setMsg('');
     try {
-      const res = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) });
-      if (res.status === 200) onSignedIn(pw);
-      else if (res.status === 401) { setMsg('That password is not right. Try again.'); setPw(''); }
-      else setMsg('Something went wrong on the server. Try again.');
+      const res = await fetch('/api/auth/sign-in/social', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'google', callbackURL: '/', errorCallbackURL: '/' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && typeof data.url === 'string') { window.location.href = data.url; return; }
+      setMsg("Sign-in isn't working right now. Try again in a minute.");
     } catch {
       setMsg("Couldn't reach VEX. Check your connection and try again.");
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   return (
@@ -494,17 +564,12 @@ function SignIn({ onSignedIn, notice }: { onSignedIn: (pw: string) => void; noti
         <div className="flex flex-col justify-center p-7 sm:p-10">
           <div className="flex items-center gap-2 text-accent"><PixelSprite art="sparkle" scale={2} /><span className="font-ui text-sm font-semibold">VEX</span></div>
           <h2 className="head mt-3 text-2xl text-ink">Open your brief</h2>
-          <p className="mt-2 text-muted">Your brief is private. Enter your password to open it.</p>
-          <form onSubmit={submit} className="mt-6 space-y-3">
-            <label htmlFor="pw" className="sr-only">Password</label>
-            <input id="pw" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)}
-              placeholder="Password" autoFocus
-              className="themed w-full rounded-control border border-line bg-bg px-4 py-3 font-ui text-ink placeholder:text-muted focus:border-accent focus:outline-none" />
-            <button type="submit" disabled={busy || !pw}
-              className="themed w-full rounded-control bg-accent px-4 py-3 font-ui font-semibold text-on-accent hover:opacity-90 disabled:opacity-50">
-              {busy ? 'Checking…' : 'Open my brief'}
-            </button>
-          </form>
+          <p className="mt-2 text-muted">Sign in to see today's brief. It's private to you.</p>
+          <button type="button" onClick={continueWithGoogle} disabled={busy}
+            className="themed mt-6 flex w-full items-center justify-center gap-3 rounded-control border border-line bg-surface px-4 py-3 font-ui font-semibold text-ink hover:border-accent disabled:opacity-60">
+            <GoogleG className="size-5" />
+            {busy ? 'Opening Google…' : 'Continue with Google'}
+          </button>
           <p role="alert" className="mt-3 min-h-6 font-ui text-sm text-warn">{msg}</p>
           <div className="vex-rule mt-4" aria-hidden="true" />
           <p className="mt-4 flex items-center gap-2 font-ui text-xs text-muted">
@@ -513,6 +578,18 @@ function SignIn({ onSignedIn, notice }: { onSignedIn: (pw: string) => void; noti
         </div>
       </Card>
     </main>
+  );
+}
+
+// Google's "G", for the sign-in button.
+function GoogleG({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+    </svg>
   );
 }
 
@@ -1520,45 +1597,122 @@ function Settings({ open, onClose, name, setName, museId, setMuse, theme, setThe
 
 export default function App() {
   const [theme, setTheme] = usePersistent<Theme>(KEY.theme, 'focus');
-  const [profile, setProfile] = usePersistent<{ name: string; muse: MuseId }>(KEY.profile, { name: 'Ishan', muse: 'ward' });
-  const [password, setPassword] = useState<string | null>(() => sessionStorage.getItem(KEY.password));
+  const [profile, setProfile] = useState<Profile>({ name: '', muse: 'ward' });
+  // undefined while checking, null when signed out.
+  const [account, setAccount] = useState<Account | null | undefined>(undefined);
   const [notice, setNotice] = useState('');
   const [brief, setBrief] = useState<BriefState>({ phase: 'loading' });
-  // Signing in opens the demo onboarding; nothing is fetched until "Build" is pressed, even after a reload.
-  const [stage, setStage] = useState<'onboarding' | 'building' | 'ready'>('onboarding');
+  // The intro runs on a person's first sign-in, or from "Replay the intro". Nothing is fetched until it ends.
+  const [stage, setStage] = useState<'onboarding' | 'building' | 'ready'>('ready');
   const started = stage !== 'onboarding';
   const [nav, setNav] = useState<NavId>('brief');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const now = useNow(30_000);
   const weather = useWeather();
   const today = dayKey(now);
-  const [doneMap, setDoneMap] = usePersistent<Record<string, string[]>>(KEY.done + 'v1', {});
-  const [savedMap, setSavedMap] = usePersistent<Record<string, { key: string; title: string; time: string | null }[]>>(KEY.saved + 'v1', {});
+  const [doneMap, setDoneMap] = useState<Record<string, string[]>>({});
+  const [savedMap, setSavedMap] = useState<Record<string, SavedItem[]>>({});
   const done = doneMap[today] ?? [];
   const saved = savedMap[today] ?? [];
   const request = useRef(0);
+  // The last value the server has for each field, so only real changes are sent.
+  const synced = useRef<Record<string, string>>({});
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
 
-  const signOut = useCallback((msg = '') => {
-    sessionStorage.removeItem(KEY.password);
+  const reset = useCallback((msg: string) => {
     request.current++;
     window.speechSynthesis?.cancel();
-    setPassword(null);
-    setStage('onboarding');
+    synced.current = {};
+    setAccount(null);
+    setStage('ready');
+    setBrief({ phase: 'loading' });
+    setDoneMap({});
+    setSavedMap({});
+    setProfile({ name: '', muse: 'ward' });
     setNotice(msg);
   }, []);
+  const expired = useCallback(() => reset('You were signed out. Sign in again.'), [reset]);
+  const signingOut = useRef(false);
+  const { save, flush, drop } = useServerSave(useCallback(() => { if (!signingOut.current) expired(); }, [expired]));
 
-  const load = useCallback(async (pw: string) => {
+  const signOut = useCallback(async () => {
+    signingOut.current = true;
+    await flush();
+    drop();
+    reset('');
+    await fetch('/api/auth/sign-out', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+    signingOut.current = false;
+  }, [flush, drop, reset]);
+
+  // Who is signed in, and their saved state. A first sign-in is filled in from this browser's old settings.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const error = params.get('error');
+    if (error) {
+      setNotice(signInError(error));
+      params.delete('error');
+      const qs = params.toString();
+      window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/me');
+        if (res.status === 401) { if (!cancelled) setAccount(null); return; }
+        if (!res.ok) throw new Error(String(res.status));
+        const me = await res.json() as { user: Account; state: ServerState | null };
+        let state = me.state;
+        if (!state) {
+          const put = await fetch('/api/me', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(localSeed(me.user)) });
+          if (!put.ok) throw new Error(String(put.status));
+          state = (await put.json()).state as ServerState;
+          for (const k of [KEY.profile, KEY.done + 'v1', KEY.saved + 'v1']) localStorage.removeItem(k);
+        }
+        if (cancelled) return;
+        const nextProfile: Profile = { name: state.profile?.name ?? me.user.name.split(' ')[0] ?? '', muse: state.profile?.muse ?? 'ward' };
+        const nextTheme = state.theme ?? 'focus';
+        synced.current = { theme: JSON.stringify(nextTheme), profile: JSON.stringify(nextProfile) };
+        for (const [day, list] of Object.entries(state.done ?? {})) synced.current[`done:${day}`] = JSON.stringify(list);
+        for (const [day, list] of Object.entries(state.saved ?? {})) synced.current[`saved:${day}`] = JSON.stringify(list);
+        setTheme(nextTheme);
+        setProfile(nextProfile);
+        setDoneMap(state.done ?? {});
+        setSavedMap(state.saved ?? {});
+        setStage(state.onboarded ? 'ready' : 'onboarding');
+        setAccount(me.user);
+      } catch {
+        if (!cancelled) { setNotice("Couldn't load your account. Try again in a minute."); setAccount(null); }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [setTheme]);
+
+  // Send each change once the account is loaded.
+  const sync = useCallback((field: string, value: unknown, patch: ServerState) => {
+    const json = JSON.stringify(value);
+    if (synced.current[field] === json) return;
+    // A day with nothing ticked or saved yet has nothing to send.
+    if (synced.current[field] === undefined && json === '[]') { synced.current[field] = json; return; }
+    synced.current[field] = json;
+    save(patch);
+  }, [save]);
+  useEffect(() => { if (account) sync('theme', theme, { theme }); }, [account, theme, sync]);
+  useEffect(() => { if (account) sync('profile', profile, { profile }); }, [account, profile, sync]);
+  useEffect(() => { if (account) sync(`done:${today}`, doneMap[today] ?? [], { done: { [today]: doneMap[today] ?? [] } }); }, [account, doneMap, today, sync]);
+  useEffect(() => { if (account) sync(`saved:${today}`, savedMap[today] ?? [], { saved: { [today]: savedMap[today] ?? [] } }); }, [account, savedMap, today, sync]);
+
+  // Opening VEX shows today's saved brief; refresh builds a new one.
+  const load = useCallback(async (refresh: boolean) => {
     const id = ++request.current;
     setBrief({ phase: 'loading' });
     try {
       const res = await fetch('/api/briefing', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: pw, question: QUESTION }),
+        body: JSON.stringify({ question: QUESTION, refresh }),
       });
       if (id !== request.current) return;
-      if (res.status === 401) { signOut('Your password changed. Sign in again.'); return; }
+      if (res.status === 401) { expired(); return; }
       const data = await res.json().catch(() => ({}));
       if (id !== request.current) return;
       if (!res.ok) { setBrief({ phase: 'error', message: data.error || "Couldn't build today's brief." }); return; }
@@ -1566,15 +1720,9 @@ export default function App() {
     } catch {
       if (id === request.current) setBrief({ phase: 'error', message: "Couldn't reach VEX. Check your connection." });
     }
-  }, [signOut]);
+  }, [expired]);
 
-  useEffect(() => { if (password && started) load(password); }, [password, started, load]);
-
-  // Keep only today's ticks and saves so old days do not pile up.
-  useEffect(() => {
-    setDoneMap((m) => (Object.keys(m).some((k) => k !== today) ? { [today]: m[today] ?? [] } : m));
-    setSavedMap((m) => (Object.keys(m).some((k) => k !== today) ? { [today]: m[today] ?? [] } : m));
-  }, [today, setDoneMap, setSavedMap]);
+  useEffect(() => { if (account && started) load(false); }, [account, started, load]);
 
   const data = brief.phase === 'ready' ? brief.data : null;
   const plan = useMemo(() => {
@@ -1634,25 +1782,26 @@ export default function App() {
   }, [data, plan, school, part, profile.name, weather]);
   const minutes = Math.max(1, Math.round(script.split(/\s+/).length / 160));
   const finishBuild = useCallback(() => { setStage('ready'); window.scrollTo(0, 0); }, []);
+  const finishIntro = () => { save({ onboarded: true }); setStage('building'); };
 
-  if (password && stage === 'onboarding') {
+  if (account === undefined) return <main className="vex-dots min-h-dvh" aria-busy="true" />;
+  if (!account) return <SignIn notice={notice} />;
+  if (stage === 'onboarding') {
     return (
       <Onboarding name={profile.name} setName={(n) => setProfile((p) => ({ ...p, name: n }))}
         museId={profile.muse} setMuse={(m) => setProfile((p) => ({ ...p, muse: m }))}
-        theme={theme} setTheme={setTheme} onBuild={() => setStage('building')} onSignOut={() => signOut()} />
+        theme={theme} setTheme={setTheme} onBuild={finishIntro} onSignOut={() => signOut()} />
     );
   }
-  if (password && stage === 'building') {
+  if (stage === 'building') {
     return <Building done={brief.phase !== 'loading'} museId={profile.muse} onFinish={finishBuild} />;
-  }
-  if (!password) {
-    return <SignIn notice={notice} onSignedIn={(pw) => { sessionStorage.setItem(KEY.password, pw); setNotice(''); setPassword(pw); }} />;
   }
 
   const failed = data?.sources.filter((s) => s.configured && !s.ok) ?? [];
   const menu = [
-    { label: 'Refresh brief', icon: 'refresh' as IconName, onSelect: () => load(password) },
+    { label: 'Refresh brief', icon: 'refresh' as IconName, onSelect: () => load(true) },
     { label: 'Settings', icon: 'settings' as IconName, onSelect: () => setSettingsOpen(true) },
+    { label: 'Replay the intro', icon: 'play' as IconName, onSelect: () => { window.speechSynthesis?.cancel(); setStage('onboarding'); } },
     { label: 'Sign out', icon: 'logout' as IconName, onSelect: () => signOut() },
   ];
 
@@ -1680,7 +1829,7 @@ export default function App() {
               <p className="mt-4 flex items-start gap-2 font-ui text-sm font-semibold text-warn">
                 <Icon name="alert" className="mt-0.5 size-4 shrink-0" />
                 {failed.map((s) => s.name).join(' and ')} could not be reached, so {failed.length === 1 ? 'its' : 'their'} items are missing.
-                <button type="button" onClick={() => load(password)} className="underline underline-offset-2">Try again</button>
+                <button type="button" onClick={() => load(true)} className="underline underline-offset-2">Try again</button>
               </p>
             )}
           </header>
@@ -1697,7 +1846,7 @@ export default function App() {
           {brief.phase === 'error' && (
             <Card className="p-7" role="alert">
               <p className="head text-xl text-ink">{brief.message}</p>
-              <button type="button" onClick={() => load(password)} className="mt-4 rounded-control bg-accent px-4 py-2.5 font-ui text-sm font-semibold text-on-accent hover:opacity-90">Try again</button>
+              <button type="button" onClick={() => load(true)} className="mt-4 rounded-control bg-accent px-4 py-2.5 font-ui text-sm font-semibold text-on-accent hover:opacity-90">Try again</button>
             </Card>
           )}
 

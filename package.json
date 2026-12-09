@@ -12,10 +12,14 @@
     "node": ">=22"
   },
   "dependencies": {
+    "better-auth": "^1.7.30",
     "imapflow": "^2.12.2",
-    "node-ical": "^0.27.7"
+    "node-ical": "^0.27.7",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@electric-sql/pglite-socket": "^0.3.3",
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

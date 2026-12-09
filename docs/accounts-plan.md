@@ -39,7 +39,11 @@ Code done and tested locally; not yet tried with a real Google client or on Verc
 - Quick test passed: Better Auth on PGlite creates its tables and VEX's, `GET /api/auth/get-session` returns `null`, and `POST /api/auth/sign-in/social` returns a Google URL with `redirect_uri` `<BETTER_AUTH_URL>/api/auth/callback/google`.
 - `lib/db.js`: `getPool(env)` and `APP_SCHEMA` (`vex_state`, `vex_briefing`).
 - `lib/accounts.js`: `makeAuth`, `makeSchemaCheck`, `accounts()`, `userFrom`, plus `currentUser(req)` (schema check, then session) and `isOwner(email, OWNER_EMAILS)`.
-- `api/auth/[...all].js`: Better Auth's handler, after the schema check. Returns a plain 500 if the database is unreachable.
+- `api/auth.js`: Better Auth's handler, after the schema check. Returns a plain 500 if the database is unreachable.
+  - Not `api/auth/[...all].js`: in Vercel's zero-config routing (checked in the CLI's route builder), any `[name]` file matches exactly one path segment, so `/api/auth/sign-in/social` and `/api/auth/callback/google` would 404.
+  - `vercel.json` rewrites `/api/auth/:path*` to `/api/auth?__path=:path*`. `authUrl()` rebuilds the path Better Auth expects, whether the function sees the original URL or the rewritten one.
+  - Better Auth's Node adapter reads the body from the stream or from Vercel's parsed `req.body`, so POSTs work either way.
+- `authBaseURL(env)` in `lib/accounts.js`: `BETTER_AUTH_URL`, else on previews `https://$VERCEL_BRANCH_URL`, else taken from the request (local).
 - `lib/store.js`: `makeStore(pool)` with `getState`, `putState` (cleans input, merges profile, replaces a day's ticks or saves, keeps 60 days, refuses state over 256 KB), `getBrief`, `putBrief`.
 - `api/me.js`: `GET` returns `{user, state}` (`state` is `null` the first time); `PUT` saves and returns the merged state.
 - `api/briefing.js`: session user (injected `getUser`), non-owners get a source-free env, one saved brief per person per day (returned unless `refresh: true`), summary reused when the input hash matches, cap from `BRIEF_DAILY_LIMIT`. Model calls are counted when attempted, including failed ones. A failed save is logged and the brief is still returned.
@@ -51,14 +55,14 @@ Code done and tested locally; not yet tried with a real Google client or on Verc
   - Changes are saved with a debounced `PUT` (800 ms, and right away when the tab is hidden). Only changed fields and days are sent.
   - No more pruning on the client. Refresh and "Try again" send `refresh: true`. Sign out waits for the last save, then calls Better Auth.
   - The intro runs when `onboarded` is false; finishing it saves `onboarded: true`. "Replay the intro" is in the menu.
-- Tests: 142 passing (118 at the start). New: `test/accounts.test.js` (PGlite, real HTTP), `test/store.test.js` (PGlite), `test/me.test.js`, plus the briefing caching, cap and owner tests in `test/api.test.js`. Shared helper `test/helpers/pglite.js`. `npm test` now runs `test/*.test.js` only.
+- Tests: 145 passing (118 at the start). New: `test/accounts.test.js` (PGlite, real HTTP), `test/store.test.js` (PGlite), `test/me.test.js`, plus the briefing caching, cap and owner tests in `test/api.test.js`. Shared helper `test/helpers/pglite.js`. `npm test` now runs `test/*.test.js` only.
 - Also ran the real default exports end to end on PGlite through `DATABASE_URL`: signed out gives 401, first `/api/me` gives `state: null`, the seed `PUT` saves, a non-owner gets "No tools connected yet." and it is saved for the day, sign-out works.
 - README and `.env.example` updated.
 
 To check once the setup below is done (on a Vercel preview, before merging):
-- [ ] Vercel routes `/api/auth/*` to `api/auth/[...all].js` (catch-all file name). If not, add a rewrite in `vercel.json`.
+- [ ] The `vercel.json` rewrite sends `/api/auth/get-session`, `/api/auth/sign-in/social` and `/api/auth/callback/google` to `api/auth.js` (open `/api/auth/get-session` on the preview: it should show `null`).
 - [ ] A real Google sign-in completes and lands back on `/`.
-- [ ] Preview URLs: Better Auth only trusts `BETTER_AUTH_URL` as an origin, so sign-in on a preview needs `BETTER_AUTH_URL` set to that preview's address (or `trustedOrigins` added in `makeAuth`). The Google client also needs that preview's callback URL.
+- [ ] Previews: set `BETTER_AUTH_URL` for Production only, so previews use their branch address. Add that address's callback to the Google client, e.g. `https://<project>-git-accounts-<team>.vercel.app/api/auth/callback/google` (Google doesn't allow wildcards).
 - [ ] Neon's pooled connection string works with `pg` from functions (use the `-pooler` host).
 
 ## Setup the owner has to do (needed before merging to main)
@@ -67,12 +71,13 @@ To check once the setup below is done (on a Vercel preview, before merging):
 2. **Google OAuth client:** in Google Cloud Console, open APIs & Services → Credentials → Create OAuth client ID (Web application). Authorized redirect URIs:
    - `https://ishan-briefing-hub.vercel.app/api/auth/callback/google`
    - `http://localhost:3000/api/auth/callback/google`
+   - the `accounts` branch preview address + `/api/auth/callback/google`, to test before merging
    - The consent screen only needs the basic scopes (email, profile) for step 1.
 3. **Vercel env vars:**
    - `GOOGLE_CLIENT_ID`
    - `GOOGLE_CLIENT_SECRET`
    - `BETTER_AUTH_SECRET` (any long random string, e.g. `openssl rand -base64 32`)
-   - `BETTER_AUTH_URL=https://ishan-briefing-hub.vercel.app`
+   - `BETTER_AUTH_URL=https://ishan-briefing-hub.vercel.app` (Production only; previews use their branch address)
    - `OWNER_EMAILS` (comma-separated)
    - optional: `BRIEF_DAILY_LIMIT`
 4. After merging and deploying, remove `APP_PASSWORD`.

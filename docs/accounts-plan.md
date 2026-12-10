@@ -24,8 +24,8 @@ Branch: `accounts`. `main` is production: every push to `main` deploys https://i
 
 ## The five steps
 
-1. **Google sign-in and the database** (in progress, details below).
-2. **One-click Todoist and Trello** through each service's OAuth.
+1. **Google sign-in and the database**: done and live since 2026-12-10 (details below).
+2. **One-click Todoist and Trello** through each service's OAuth (next).
 3. **Google Calendar and Gmail** through Google OAuth, in Google's testing mode:
    - Reading Gmail is a "restricted" scope, so up to 100 listed test users can use it until Google approves the app, which needs a paid security assessment.
    - Babson Outlook is probably blocked by school IT. Personal Outlook.com accounts would work.
@@ -34,7 +34,12 @@ Branch: `accounts`. `main` is production: every push to `main` deploys https://i
 
 ## Step 1: where it stands
 
-Code done and tested locally; not yet tried with a real Google client or on Vercel.
+Done. Live on `main` since 2026-12-10, with real Google sign-in and Neon. Added after launch:
+- A profile page (guide avatar, bottom left): account details, whether tools are connected, new briefs used today, devices with "Sign out of other devices" (Better Auth's `list-sessions` and `revoke-other-sessions`).
+- `/api/me` GET also returns `user.since`, `access.tools` and `usage {briefs, limit}`.
+- `OWNER_EMAILS` ignores quote marks pasted around emails.
+- A brief saved for today before the person's tools were connected is rebuilt on open instead of staying empty all day (on `accounts`, not yet on `main`).
+- Left for the owner: remove `APP_PASSWORD` from Vercel (nothing reads it any more), and set a credit limit on the OpenRouter key.
 
 - Quick test passed: Better Auth on PGlite creates its tables and VEX's, `GET /api/auth/get-session` returns `null`, and `POST /api/auth/sign-in/social` returns a Google URL with `redirect_uri` `<BETTER_AUTH_URL>/api/auth/callback/google`.
 - `lib/db.js`: `getPool(env)` and `APP_SCHEMA` (`vex_state`, `vex_briefing`).

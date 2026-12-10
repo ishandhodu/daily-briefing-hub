@@ -3,3 +3,6 @@ node_modules
 .env*
 !.env.example
 dist
+
+# Downloaded Google OAuth client files (the values live in Vercel)
+client_secret_*.json

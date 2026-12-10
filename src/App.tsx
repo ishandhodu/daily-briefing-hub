@@ -1598,9 +1598,88 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function ProfilePage({ account, profile, theme, now, onBack, onEdit, onSignOut }: {
-  account: Account; profile: Profile; theme: Theme; now: Date;
-  onBack: () => void; onEdit: () => void; onSignOut: () => void;
+type ToolId = 'todoist' | 'trello';
+interface ToolStatus { available: boolean; connected: boolean; label: string | null; since: string | null }
+const TOOL_INFO: { id: ToolId; name: string; logo: typeof TodoistLogo; reads: string }[] = [
+  { id: 'todoist', name: 'Todoist', logo: TodoistLogo, reads: "Today's and overdue tasks" },
+  { id: 'trello', name: 'Trello', logo: TrelloLogo, reads: 'Cards due today, from every board' },
+];
+const CONNECT_RESULT: Record<string, string> = {
+  'connected=todoist': 'Todoist is connected. Your brief now includes your tasks.',
+  'connected=trello': 'Trello is connected. Your brief now includes your cards.',
+  'connect_error=todoist': "Todoist wasn't connected. Try again.",
+  'connect_error=trello': "Trello wasn't connected. Try again.",
+};
+
+function ConnectedTools({ notice, onChange }: { notice: string; onChange: () => void }) {
+  const [data, setData] = useState<{ owner: boolean; tools: Record<ToolId, ToolStatus> } | 'error' | null>(null);
+  const [busy, setBusy] = useState<ToolId | null>(null);
+  const loadTools = useCallback(async () => {
+    try {
+      const res = await fetch('/api/connections');
+      if (!res.ok) throw new Error();
+      setData(await res.json());
+    } catch {
+      setData('error');
+    }
+  }, []);
+  useEffect(() => { void loadTools(); }, [loadTools]);
+
+  const disconnect = async (id: ToolId) => {
+    setBusy(id);
+    await fetch(`/api/connections?provider=${id}`, { method: 'DELETE' }).catch(() => {});
+    await loadTools();
+    setBusy(null);
+    onChange();
+  };
+
+  return (
+    <Card className="p-6 sm:p-7" id="tools">
+      <SectionHead title="Connected tools" />
+      {notice && <p className="mb-3 rounded-control bg-accent-soft p-3 font-ui text-sm font-semibold text-ink" aria-live="polite">{notice}</p>}
+      {data === null && <div className="skeleton h-12 w-full" />}
+      {data === 'error' && <p className="font-ui text-sm text-muted">Couldn't load your tools.</p>}
+      {data && data !== 'error' && (
+        <>
+          <ul>
+            {TOOL_INFO.map(({ id, name, logo: Logo, reads }) => {
+              const t = data.tools[id];
+              return (
+                <li key={id} className="flex items-center gap-3 border-b border-line py-3.5 last:border-b-0">
+                  <Logo className="size-9 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-ui text-[15px] font-semibold text-ink">{name}</p>
+                    <p className="truncate font-ui text-xs text-muted">
+                      {t.connected ? `Connected${t.label ? ` as ${t.label}` : ''}` : t.available ? reads : 'Not available yet'}
+                    </p>
+                  </div>
+                  {t.connected ? (
+                    <button type="button" onClick={() => disconnect(id)} disabled={busy === id}
+                      className="themed shrink-0 rounded-control border border-line px-3 py-1.5 font-ui text-[13px] font-semibold text-ink hover:bg-surface-2 disabled:opacity-60">
+                      {busy === id ? 'Disconnecting…' : 'Disconnect'}
+                    </button>
+                  ) : t.available ? (
+                    <a href={`/api/${id}-connect`}
+                      className="themed shrink-0 rounded-control bg-accent px-3 py-1.5 font-ui text-[13px] font-semibold text-on-accent hover:opacity-90">
+                      Connect
+                    </a>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-3 font-ui text-xs text-muted">
+            VEX only reads; it never changes your tasks or cards.{data.owner ? " As the owner, the site's tools are on for you too." : ''}
+          </p>
+        </>
+      )}
+    </Card>
+  );
+}
+
+function ProfilePage({ account, profile, theme, now, connectNotice, onBack, onEdit, onSignOut, onToolsChange }: {
+  account: Account; profile: Profile; theme: Theme; now: Date; connectNotice: string;
+  onBack: () => void; onEdit: () => void; onSignOut: () => void; onToolsChange: () => void;
 }) {
   const [info, setInfo] = useState<{ tools: boolean; briefs: number; limit: number } | null>(null);
   const [devices, setDevices] = useState<{ list: Device[]; current: string | null } | 'error' | null>(null);
@@ -1680,12 +1759,9 @@ function ProfilePage({ account, profile, theme, now, onBack, onEdit, onSignOut }
                     : <span className="text-muted">Not connected yet</span>}
               </Row>
             </dl>
-            {info && !info.tools && (
-              <p className="mt-3 rounded-control bg-surface-2 p-3 font-ui text-sm text-muted">
-                For now, tools are only connected for the site owner's email. Connecting your own is coming.
-              </p>
-            )}
           </Card>
+
+          <ConnectedTools notice={connectNotice} onChange={onToolsChange} />
 
           <Card className="p-6 sm:p-7">
             <SectionHead title="Preferences" aside={
@@ -1828,6 +1904,9 @@ export default function App() {
   const [nav, setNav] = useState<NavId>('brief');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [view, setView] = useState<'brief' | 'profile'>('brief');
+  // After connecting a tool: a message for the profile page, and a fresh brief.
+  const [connectNotice, setConnectNotice] = useState('');
+  const refreshNext = useRef(false);
   const now = useNow(30_000);
   const weather = useWeather();
   const today = dayKey(now);
@@ -1852,6 +1931,7 @@ export default function App() {
     setSavedMap({});
     setProfile({ name: '', muse: 'ward' });
     setView('brief');
+    setConnectNotice('');
     setNotice(msg);
   }, []);
   const expired = useCallback(() => reset('You were signed out. Sign in again.'), [reset]);
@@ -1877,9 +1957,25 @@ export default function App() {
       const qs = params.toString();
       window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
     }
+    // Back from Todoist or Trello: ?connected=, ?connect_error=, or Trello's ?connect=trello&state=...#token=...
+    let result = ['connected', 'connect_error'].map((k) => (params.get(k) ? `${k}=${params.get(k)}` : '')).find(Boolean) ?? '';
+    const trelloState = params.get('connect') === 'trello' ? params.get('state') : null;
+    const trelloToken = new URLSearchParams(window.location.hash.slice(1)).get('token');
+    if (result || params.get('connect')) {
+      for (const k of ['connected', 'connect_error', 'connect', 'state']) params.delete(k);
+      const qs = params.toString();
+      window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : ''));
+    }
     let cancelled = false;
     (async () => {
       try {
+        if (trelloState !== null) {
+          const ok = trelloToken && await fetch('/api/trello-connect', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: trelloToken, state: trelloState }),
+          }).then((r) => r.ok, () => false);
+          result = ok ? 'connected=trello' : 'connect_error=trello';
+        }
         const res = await fetch('/api/me');
         if (res.status === 401) { if (!cancelled) setAccount(null); return; }
         if (!res.ok) throw new Error(String(res.status));
@@ -1903,7 +1999,11 @@ export default function App() {
         setSavedMap(state.saved ?? {});
         setStage(state.onboarded ? 'ready' : 'onboarding');
         setAccount(me.user);
-        setView('brief');
+        if (result && CONNECT_RESULT[result]) {
+          setConnectNotice(CONNECT_RESULT[result]);
+          if (result.startsWith('connected=')) refreshNext.current = true;
+          setView('profile');
+        } else setView('brief');
       } catch {
         if (!cancelled) { setNotice("Couldn't load your account. Try again in a minute."); setAccount(null); }
       }
@@ -1945,7 +2045,11 @@ export default function App() {
     }
   }, [expired]);
 
-  useEffect(() => { if (account && started) load(false); }, [account, started, load]);
+  useEffect(() => {
+    if (!account || !started) return;
+    load(refreshNext.current);
+    refreshNext.current = false;
+  }, [account, started, load]);
 
   const data = brief.phase === 'ready' ? brief.data : null;
   const plan = useMemo(() => {
@@ -1989,8 +2093,8 @@ export default function App() {
     // Coming from the profile page, the brief has to be on screen before it can scroll.
     if (view === 'profile') { setView('brief'); window.setTimeout(scroll, 0); } else scroll();
   };
-  const openProfile = () => { setView('profile'); window.scrollTo(0, 0); };
-  const closeProfile = () => { setView('brief'); window.scrollTo(0, 0); };
+  const openProfile = () => { setConnectNotice(''); setView('profile'); window.scrollTo(0, 0); };
+  const closeProfile = () => { setView('brief'); setConnectNotice(''); window.scrollTo(0, 0); };
 
   const part = partOfDay(now.getHours());
   const reflection = REFLECTIONS[Math.floor((now.getTime() - new Date(now.getFullYear(), 0, 0).getTime()) / 864e5) % REFLECTIONS.length];
@@ -2041,8 +2145,9 @@ export default function App() {
       <TopBar now={now} theme={theme} setTheme={setTheme} menu={menu} />
 
       {view === 'profile' ? (
-        <ProfilePage account={account} profile={profile} theme={theme} now={now}
-          onBack={closeProfile} onEdit={() => setSettingsOpen(true)} onSignOut={() => signOut()} />
+        <ProfilePage account={account} profile={profile} theme={theme} now={now} connectNotice={connectNotice}
+          onBack={closeProfile} onEdit={() => setSettingsOpen(true)} onSignOut={() => signOut()}
+          onToolsChange={() => load(true)} />
       ) : (
 
       <main id="top" className="mx-auto grid max-w-[1240px] gap-x-12 gap-y-10 px-5 pb-16 pt-10 sm:px-8 sm:pt-14 lg:grid-cols-[minmax(0,1fr)_340px]">

@@ -1,0 +1,38 @@
+import { accounts, currentUser, isOwner } from '../lib/accounts.js';
+import { PROVIDERS } from '../lib/connections.js';
+import { todoist, trello } from '../lib/connect.js';
+
+const TOOLS = { todoist, trello };
+
+// GET: each tool, whether it can be connected here and whether this person has.
+// DELETE ?provider=todoist|trello: disconnect (and, for Trello, revoke the token).
+export function makeConnectionsHandler({ getUser, getConnections, env = process.env, fetchImpl = fetch }) {
+  return async function handler(req, res) {
+    try {
+      const user = await getUser(req);
+      if (!user) return res.status(401).json({ error: 'Sign in again.' });
+      const connections = getConnections();
+      if (req.method === 'GET') {
+        const list = await connections.list(user.id);
+        const tools = Object.fromEntries(PROVIDERS.map((p) => {
+          const c = list.find((x) => x.provider === p);
+          return [p, { available: TOOLS[p].available(env), connected: Boolean(c), label: c?.label ?? null, since: c?.since ?? null }];
+        }));
+        return res.status(200).json({ owner: isOwner(user.email, env.OWNER_EMAILS), tools });
+      }
+      if (req.method === 'DELETE') {
+        const provider = new URL(req.url, 'http://x').searchParams.get('provider');
+        if (!PROVIDERS.includes(provider)) return res.status(400).json({ error: 'Unknown tool.' });
+        const token = await connections.remove(user.id, provider);
+        if (token && provider === 'trello') await trello.revoke(env, token, fetchImpl).catch(() => {});
+        return res.status(200).json({ ok: true });
+      }
+      return res.status(405).json({ error: 'Use GET or DELETE' });
+    } catch (err) {
+      console.error('connections: unexpected error:', err.message);
+      return res.status(500).json({ error: "Couldn't load your connected tools." });
+    }
+  };
+}
+
+export default makeConnectionsHandler({ getUser: currentUser, getConnections: () => accounts().connections });

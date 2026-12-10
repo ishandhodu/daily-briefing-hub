@@ -25,7 +25,7 @@ function memoryStore() {
   };
 }
 
-function setup({ items = [item('td1', 'Write essay')], emails, ask, gather, env = ENV, user = OWNER, store = memoryStore(), when = '2026-12-05T15:00:00Z' } = {}) {
+function setup({ items = [item('td1', 'Write essay')], emails, ask, gather, env = ENV, user = OWNER, store = memoryStore(), when = '2026-12-05T15:00:00Z', tokens = {} } = {}) {
   const calls = { gather: 0, ask: 0, getUser: 0, envs: [] };
   const handler = makeBriefingHandler({
     gather: gather || (async (e) => { calls.gather++; calls.envs.push(e); return { items, emails, sources: SOURCES }; }),
@@ -34,6 +34,7 @@ function setup({ items = [item('td1', 'Write essay')], emails, ask, gather, env 
     now: () => new Date(when),
     getUser: async () => { calls.getUser++; return user; },
     getStore: () => store,
+    getConnections: () => ({ tokens: async () => tokens }),
   });
   return { handler, calls, store };
 }
@@ -348,6 +349,17 @@ test('briefing: people not in OWNER_EMAILS get no server tools', async () => {
   const owner = setup({ env: { ...ENV, TODOIST_TOKEN: 'secret' } });
   await run(owner.handler, { question: 'q' });
   assert.equal(owner.calls.envs[0].TODOIST_TOKEN, 'secret');
+});
+
+test('briefing: someone who connected Todoist gets their own token, and an empty saved brief is rebuilt', async () => {
+  const store = memoryStore();
+  const stranger = { id: 'u2', email: 'someone@example.com', name: 'S', image: null };
+  const off = [{ name: 'Todoist', configured: false, ok: false }];
+  await run(setup({ store, user: stranger, gather: async () => ({ items: [], sources: off }) }).handler, { question: 'q' });
+  const { handler, calls } = setup({ store, user: stranger, tokens: { todoist: 'their-token' }, env: { ...ENV, TODOIST_TOKEN: 'site-token' } });
+  const res = await run(handler, { question: 'q' });
+  assert.equal(res.body.status, 'ok');
+  assert.deepEqual(calls.envs, [{ OPENROUTER_API_KEY: 'k', TODOIST_TOKEN: 'their-token' }]);
 });
 
 test('briefing: with no tools connected the empty brief says so', async () => {

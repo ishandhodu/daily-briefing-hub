@@ -19,12 +19,20 @@ export function inputHash(question, items, emails) {
   return createHash('sha256').update(JSON.stringify({ question, items, emails })).digest('hex');
 }
 
-// Until people connect their own tools, only owners get the tools set in the server env.
-function sourceEnv(env, user) {
-  return isOwner(user.email, env.OWNER_EMAILS) ? env : { OPENROUTER_API_KEY: env.OPENROUTER_API_KEY };
+// Each person's own connected tools, plus (for owners only) the tools set in the server env.
+export function sourceEnv(env, user, tokens = {}) {
+  const out = isOwner(user.email, env.OWNER_EMAILS) ? { ...env } : { OPENROUTER_API_KEY: env.OPENROUTER_API_KEY };
+  if (tokens.todoist) out.TODOIST_TOKEN = tokens.todoist;
+  if (tokens.trello && env.TRELLO_KEY) {
+    out.TRELLO_KEY = env.TRELLO_KEY;
+    out.TRELLO_TOKEN = tokens.trello;
+  }
+  return out;
 }
 
-export function makeBriefingHandler({ gather, ask, env, now, getUser, getStore }) {
+const NO_CONNECTIONS = { tokens: async () => ({}) };
+
+export function makeBriefingHandler({ gather, ask, env, now, getUser, getStore, getConnections = () => NO_CONNECTIONS }) {
   return async function handler(req, res) {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST' });
     const body = readBody(req);
@@ -38,14 +46,14 @@ export function makeBriefingHandler({ gather, ask, env, now, getUser, getStore }
       const when = now();
       const day = todayBounds(when).dateKey;
       const store = getStore();
-      const saved = await store.getBrief(user.id, day);
+      const [saved, tokens] = await Promise.all([store.getBrief(user.id, day), getConnections().tokens(user.id)]);
       // Opening VEX shows today's saved brief; only Refresh builds a new one. The exception is a brief
       // saved before this person's tools were connected: it would stay empty all day, so it is rebuilt.
       const builtWithoutTools = saved && !(saved.payload.sources ?? []).some((s) => s.configured);
-      const stale = builtWithoutTools && isOwner(user.email, env.OWNER_EMAILS);
+      const stale = builtWithoutTools && (isOwner(user.email, env.OWNER_EMAILS) || Object.keys(tokens).length > 0);
       if (saved && body.refresh !== true && !stale) return res.status(200).json(saved.payload);
 
-      const { items, emails = [], sources, school = { assignments: [] }, projects = null } = await gather(sourceEnv(env, user), when);
+      const { items, emails = [], sources, school = { assignments: [] }, projects = null } = await gather(sourceEnv(env, user, tokens), when);
       const hash = inputHash(question, items, emails);
       let modelCalls = saved?.modelCalls ?? 0;
       const finish = async (payload) => {
@@ -108,4 +116,5 @@ export default makeBriefingHandler({
   now: () => new Date(),
   getUser: currentUser,
   getStore: () => makeStore(accounts().pool),
+  getConnections: () => accounts().connections,
 });

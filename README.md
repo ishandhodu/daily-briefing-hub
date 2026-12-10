@@ -37,10 +37,12 @@ Set these in `.env` locally and in Vercel for the deployed site.
 | `BETTER_AUTH_SECRET` | Any long random string, e.g. `openssl rand -base64 32` |
 | `BETTER_AUTH_URL` | The site's address, e.g. `https://ishan-briefing-hub.vercel.app` |
 | `OWNER_EMAILS` | Comma-separated emails that get the tools below. Everyone else gets an empty brief for now. |
+| `TODOIST_CLIENT_ID` | developer.todoist.com/appconsole.html -> your app. Lets people connect their own Todoist. OAuth redirect URL: `<site>/api/todoist-connect` |
+| `TODOIST_CLIENT_SECRET` | Same Todoist app |
 | `BRIEF_DAILY_LIMIT` | Optional. Model calls per person per day (default 10) |
 | `OPENROUTER_API_KEY` | OpenRouter key (class key) |
 | `TODOIST_TOKEN` | Todoist: Settings -> Integrations -> Developer |
-| `TRELLO_KEY` | trello.com/power-ups/admin |
+| `TRELLO_KEY` | trello.com/power-ups/admin. Also lets people connect their own Trello: add the site's address under the key's Allowed origins |
 | `TRELLO_TOKEN` | trello.com/power-ups/admin |
 | `CANVAS_ICS_URL` | Canvas: Calendar -> Calendar Feed |
 | `GCAL_PERSONAL_ICS_URL` | Google Calendar settings -> Secret address in iCal format |
@@ -49,7 +51,7 @@ Set these in `.env` locally and in Vercel for the deployed site.
 | `GMAIL_USER` | The Gmail address to read |
 | `GMAIL_APP_PASSWORD` | myaccount.google.com/apppasswords (needs 2-Step Verification) |
 
-The tool keys below are the owner's. Only people in `OWNER_EMAILS` get them; anyone else who signs in sees "No tools connected yet." until per-person connectors exist.
+Anyone can connect their own Todoist and Trello from the profile page (read-only). Their tokens are stored encrypted in Postgres, with a key derived from `BETTER_AUTH_SECRET`; changing that secret means everyone reconnects. The other tool keys are the owner's: only people in `OWNER_EMAILS` get them.
 
 Outlook is optional. If it isn't connected, school meetings are left out.
 
@@ -77,6 +79,6 @@ The front end lives in `src/App.tsx` and `src/index.css`. It has no component or
 - **Important emails**: two inbox cards, Gmail and Outlook. Click one to see its mail in four cards: Action items, Job alerts, Finance, and Spam and irrelevant (folded). Action items are only emails whose wording asks you to do something. LinkedIn and JobRight always go to Job alerts. The model sorts Primary and Updates mail; Gmail's Promotions, Social and Forums tabs go straight to spam without being sent to the model. Outlook mail shows up when Babson mail is forwarded to the Gmail account: anything sent to a babson.edu address counts as Outlook.
 - **Your guide**: pick one of 12 pixel avatars (in `public/avatars/`). Each one reads the same day differently, for example Scarlet points at emails that need a reply and Grub at overdue work.
 - Bookmarked items show under **Saved for today**.
-- **Profile**: click your guide (bottom left) or **Profile** in the menu. Shows your Google name, email and photo, when you joined, whether your tools are connected (your email is in `OWNER_EMAILS`), new briefs used today, your preferences, and the devices you're signed in on, with **Sign out of other devices**.
+- **Profile**: click your guide (bottom left) or **Profile** in the menu. Shows your Google name, email and photo, when you joined, **Connected tools** (connect or disconnect Todoist and Trello), new briefs used today, your preferences, and the devices you're signed in on, with **Sign out of other devices**.
 
 Theme, name, guide, ticks and saved items are saved to your account, so they follow you between devices. Ticks and saves are kept for 60 days. The day's brief is saved too, including its email summary and the sender and subject of each listed email; email bodies are never stored. The first time you sign in, settings already in this browser from before accounts are copied to your account and then removed from the browser.

@@ -27,7 +27,7 @@ after(async () => {
 test('schema check creates the Better Auth and VEX tables', async () => {
   const { rows } = await pg.pool.query(`select table_name from information_schema.tables where table_schema = 'public'`);
   const names = rows.map((r) => r.table_name).sort();
-  assert.deepEqual(names, ['account', 'session', 'user', 'verification', 'vex_briefing', 'vex_state']);
+  assert.deepEqual(names, ['account', 'session', 'user', 'verification', 'vex_briefing', 'vex_connection', 'vex_state']);
 });
 
 test('get-session is null when signed out', async () => {

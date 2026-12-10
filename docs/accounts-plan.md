@@ -25,7 +25,7 @@ Branch: `accounts`. `main` is production: every push to `main` deploys https://i
 ## The five steps
 
 1. **Google sign-in and the database**: done and live since 2026-12-10 (details below).
-2. **One-click Todoist and Trello** through each service's OAuth (next).
+2. **One-click Todoist and Trello** through each service's OAuth: code done on `accounts`, needs the owner setup below (see "Step 2").
 3. **Google Calendar and Gmail** through Google OAuth, in Google's testing mode:
    - Reading Gmail is a "restricted" scope, so up to 100 listed test users can use it until Google approves the app, which needs a paid security assessment.
    - Babson Outlook is probably blocked by school IT. Personal Outlook.com accounts would work.
@@ -69,6 +69,21 @@ Checked on the `accounts` preview, 2026-12-10:
 - [x] A real Google sign-in completes and lands back on `/`.
 - [x] Previews: set `BETTER_AUTH_URL` for Production only, so previews use their branch address. Add that address's callback to the Google client, e.g. `https://<project>-git-accounts-<team>.vercel.app/api/auth/callback/google` (Google doesn't allow wildcards).
 - [x] Neon's pooled connection string works with `pg` from functions (use the `-pooler` host).
+
+## Step 2: where it stands
+
+Code done and tested locally (161 tests); not yet tried with the real Todoist app or Trello key.
+
+- Table `vex_connection (user_id, provider, token, label, created_at)`. Tokens are sealed with AES-256-GCM, key from HKDF over `BETTER_AUTH_SECRET` (`lib/connections.js`). A token that can't be opened (secret changed) is skipped, and the person reconnects.
+- Todoist: `GET /api/todoist-connect` starts (state in a 10-minute HttpOnly cookie) and is also the OAuth redirect URL (`?code=` or `?error=`). Scope `data:read`. Ends at `/?connected=todoist` or `/?connect_error=todoist`.
+- Trello: `GET /api/trello-connect` sends people to `trello.com/1/authorize` (scope `read`, never expires) with `return_url=<site>/?connect=trello&state=...`. Trello puts the token in the `#fragment`, so the page POSTs `{token, state}` back; the server checks the state cookie and asks Trello who the token belongs to before saving.
+- `GET /api/connections` lists tools without tokens; `DELETE /api/connections?provider=` disconnects (Trello's token is also revoked).
+- The brief: `sourceEnv(env, user, tokens)`. Everyone gets their own tokens; owners also get the server env tools. A person's own token wins over the env one.
+- Not done: the onboarding "connect" step is still for show; Trello's "Projects in progress" board name defaults to the owner's (`TRELLO_PROJECT_BOARD`), so other people see no projects yet.
+
+Owner setup for step 2:
+1. Todoist: developer.todoist.com/appconsole.html -> Create a new app. Todoist allows one OAuth redirect URL per app: set it to the preview's `/api/todoist-connect` to test, then to `https://ishan-briefing-hub.vercel.app/api/todoist-connect` when merging. Put the Client ID and secret in Vercel as `TODOIST_CLIENT_ID` and `TODOIST_CLIENT_SECRET` (Production and Preview).
+2. Trello: add `TRELLO_KEY` to Preview too. In trello.com/power-ups/admin -> the Power-Up -> API key, add both the live address and the preview address under Allowed origins.
 
 ## Setup the owner has to do (needed before merging to main)
 

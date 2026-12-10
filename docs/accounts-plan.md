@@ -59,11 +59,11 @@ Code done and tested locally; not yet tried with a real Google client or on Verc
 - Also ran the real default exports end to end on PGlite through `DATABASE_URL`: signed out gives 401, first `/api/me` gives `state: null`, the seed `PUT` saves, a non-owner gets "No tools connected yet." and it is saved for the day, sign-out works.
 - README and `.env.example` updated.
 
-To check once the setup below is done (on a Vercel preview, before merging):
-- [ ] The `vercel.json` rewrite sends `/api/auth/get-session`, `/api/auth/sign-in/social` and `/api/auth/callback/google` to `api/auth.js` (open `/api/auth/get-session` on the preview: it should show `null`).
-- [ ] A real Google sign-in completes and lands back on `/`.
-- [ ] Previews: set `BETTER_AUTH_URL` for Production only, so previews use their branch address. Add that address's callback to the Google client, e.g. `https://<project>-git-accounts-<team>.vercel.app/api/auth/callback/google` (Google doesn't allow wildcards).
-- [ ] Neon's pooled connection string works with `pg` from functions (use the `-pooler` host).
+Checked on the `accounts` preview, 2026-12-10:
+- [x] The `vercel.json` rewrite sends `/api/auth/get-session`, `/api/auth/sign-in/social` and `/api/auth/callback/google` to `api/auth.js` (open `/api/auth/get-session` on the preview: it should show `null`).
+- [x] A real Google sign-in completes and lands back on `/`.
+- [x] Previews: set `BETTER_AUTH_URL` for Production only, so previews use their branch address. Add that address's callback to the Google client, e.g. `https://<project>-git-accounts-<team>.vercel.app/api/auth/callback/google` (Google doesn't allow wildcards).
+- [x] Neon's pooled connection string works with `pg` from functions (use the `-pooler` host).
 
 ## Setup the owner has to do (needed before merging to main)
 

@@ -39,8 +39,11 @@ export function makeBriefingHandler({ gather, ask, env, now, getUser, getStore }
       const day = todayBounds(when).dateKey;
       const store = getStore();
       const saved = await store.getBrief(user.id, day);
-      // Opening VEX shows today's saved brief; only Refresh builds a new one.
-      if (saved && body.refresh !== true) return res.status(200).json(saved.payload);
+      // Opening VEX shows today's saved brief; only Refresh builds a new one. The exception is a brief
+      // saved before this person's tools were connected: it would stay empty all day, so it is rebuilt.
+      const builtWithoutTools = saved && !(saved.payload.sources ?? []).some((s) => s.configured);
+      const stale = builtWithoutTools && isOwner(user.email, env.OWNER_EMAILS);
+      if (saved && body.refresh !== true && !stale) return res.status(200).json(saved.payload);
 
       const { items, emails = [], sources, school = { assignments: [] }, projects = null } = await gather(sourceEnv(env, user), when);
       const hash = inputHash(question, items, emails);

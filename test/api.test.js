@@ -251,6 +251,32 @@ test('briefing: opening again the same day returns the saved brief without gathe
   assert.deepEqual([calls.gather, calls.ask], [1, 1]);
 });
 
+test('briefing: a brief saved before the tools were connected is rebuilt on open', async () => {
+  const store = memoryStore();
+  const off = [{ name: 'Todoist', configured: false, ok: false }];
+  // Earlier today: not on the owner list yet, so the brief was built with no tools.
+  const before = setup({ store, env: { ...ENV, OWNER_EMAILS: '' }, gather: async () => ({ items: [], sources: off }) });
+  assert.equal((await run(before.handler, { question: 'q' })).body.message, 'No tools connected yet.');
+  // Now on the list: opening VEX builds a real brief without needing Refresh.
+  const { handler, calls } = setup({ store });
+  const res = await run(handler, { question: 'q' });
+  assert.equal(res.body.status, 'ok');
+  assert.deepEqual([calls.gather, calls.ask], [1, 1]);
+  // Saved with tools now, so the next open uses the saved copy.
+  await run(handler, { question: 'q' });
+  assert.equal(calls.gather, 1);
+});
+
+test('briefing: without tools, the saved empty brief is reused on open', async () => {
+  const store = memoryStore();
+  const stranger = { id: 'u2', email: 'someone@example.com', name: 'S', image: null };
+  const off = [{ name: 'Todoist', configured: false, ok: false }];
+  const { handler, calls } = setup({ store, user: stranger, gather: async () => { calls.gather++; return { items: [], sources: off }; } });
+  await run(handler, { question: 'q' });
+  await run(handler, { question: 'q' });
+  assert.equal(calls.gather, 1);
+});
+
 test('briefing: a new day builds a new brief', async () => {
   const store = memoryStore();
   await run(setup({ store }).handler, { question: 'q' });

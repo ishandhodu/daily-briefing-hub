@@ -132,7 +132,7 @@ interface ServerState {
   done?: Record<string, string[]>;
   saved?: Record<string, SavedItem[]>;
 }
-interface Account { name: string; email: string; image: string | null }
+interface Account { name: string; email: string; image: string | null; since?: string | null }
 
 const SIGN_IN_ERRORS: Record<string, string> = {
   access_denied: 'Sign-in was cancelled.',
@@ -286,6 +286,10 @@ const PATHS = {
   board: 'M4.5 4.5h15v15h-15zM9.5 4.5v15M14.5 4.5v9',
   school: 'M2.5 9.5 12 5l9.5 4.5L12 14 2.5 9.5ZM6.5 11.5v4c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5v-4M21.5 9.5V15',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+  user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20.5c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5',
+  device: 'M3.5 5.5h17v11h-17zM9 20h6M12 16.5V20',
+  phone: 'M7.5 3h9v18h-9zM11 18h2',
+  back: 'M19 12H5M11 6l-6 6 6 6',
 } as const;
 type IconName = keyof typeof PATHS;
 
@@ -888,21 +892,25 @@ const NAV: { id: NavId; label: string; icon: IconName; target?: string }[] = [
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
 
-function Rail({ active, onNav, museId }: { active: NavId; onNav: (id: NavId) => void; museId: MuseId }) {
+function Rail({ active, onNav, onProfile, profileOpen, museId }: {
+  active: NavId; onNav: (id: NavId) => void; onProfile: () => void; profileOpen: boolean; museId: MuseId;
+}) {
   return (
     <nav aria-label="Main" className="themed fixed inset-x-0 bottom-0 z-30 flex h-16 items-center justify-around border-t border-line bg-surface md:inset-y-0 md:left-0 md:right-auto md:h-auto md:w-[76px] md:flex-col md:justify-start md:gap-2 md:border-r md:border-t-0 md:py-5">
       <div className="hidden md:mb-6 md:block"><Logo /></div>
       {NAV.map((n) => (
         <button key={n.id} type="button" onClick={() => onNav(n.id)} aria-label={n.label} title={n.label}
-          aria-current={active === n.id ? 'page' : undefined}
+          aria-current={!profileOpen && active === n.id ? 'page' : undefined}
           className={cx('themed group relative grid size-11 place-items-center rounded-control',
-            active === n.id ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-surface-2 hover:text-ink')}>
+            !profileOpen && active === n.id ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-surface-2 hover:text-ink')}>
           <Icon name={n.icon} />
           <span className="pointer-events-none absolute left-full ml-3 hidden whitespace-nowrap rounded-control bg-ink px-2 py-1 font-ui text-xs font-semibold text-bg opacity-0 transition-opacity group-hover:opacity-100 md:block">{n.label}</span>
         </button>
       ))}
-      <button type="button" onClick={() => onNav('settings')} aria-label="Your profile" title="Your profile"
-        className="themed grid size-11 place-items-center overflow-hidden rounded-full border border-line bg-surface-2 hover:border-accent md:mt-auto">
+      <button type="button" onClick={onProfile} aria-label="Your profile" title="Your profile"
+        aria-current={profileOpen ? 'page' : undefined}
+        className={cx('themed grid size-11 place-items-center overflow-hidden rounded-full border bg-surface-2 hover:border-accent md:mt-auto',
+          profileOpen ? 'border-accent ring-2 ring-accent/30' : 'border-line')}>
         <img src={`/avatars/${museId}.png`} alt="" className="pixel size-7 object-contain" />
       </button>
     </nav>
@@ -1544,6 +1552,218 @@ function SavedCard({ items, remove }: { items: { key: string; title: string; tim
 }
 
 /* ============================================================
+   Profile page
+   ============================================================ */
+
+interface Device { id: string; userAgent?: string | null; createdAt: string; updatedAt: string }
+
+// "Chrome on Mac" from a browser's user agent; good enough to tell devices apart.
+function deviceName(ua?: string | null): string {
+  if (!ua) return 'Unknown device';
+  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome'
+    : /Safari\//.test(ua) ? 'Safari' : 'A browser';
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android'
+    : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '';
+  return os ? `${browser} on ${os}` : browser;
+}
+
+const longDate = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+function lastActive(iso: string, now: Date): string {
+  const d = new Date(iso);
+  const days = Math.round((new Date(now.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 864e5);
+  return days <= 0 ? 'Active today' : days === 1 ? 'Active yesterday' : `Active ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+}
+
+function Avatar({ account, museId }: { account: Account; museId: MuseId }) {
+  const [broken, setBroken] = useState(false);
+  const initials = account.name.split(/\s+/).map((w) => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || '?';
+  return (
+    <div className="relative w-fit shrink-0">
+      {account.image && !broken
+        ? <img src={account.image} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} className="size-20 rounded-full object-cover ring-1 ring-line" />
+        : <div className="grid size-20 place-items-center rounded-full bg-accent-soft font-ui text-2xl font-bold text-accent ring-1 ring-line">{initials}</div>}
+      <span className="absolute -bottom-1 -right-1 grid size-9 place-items-center rounded-full border border-line bg-surface shadow-card" title="Your guide">
+        <img src={`/avatars/${museId}.png`} alt="" className="pixel size-6 object-contain" />
+      </span>
+    </div>
+  );
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5 border-b border-line py-3.5 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+      <dt className="font-ui text-sm font-semibold text-muted">{label}</dt>
+      <dd className="min-w-0 break-words font-ui text-[15px] font-semibold text-ink sm:text-right">{children}</dd>
+    </div>
+  );
+}
+
+function ProfilePage({ account, profile, theme, now, onBack, onEdit, onSignOut }: {
+  account: Account; profile: Profile; theme: Theme; now: Date;
+  onBack: () => void; onEdit: () => void; onSignOut: () => void;
+}) {
+  const [info, setInfo] = useState<{ tools: boolean; briefs: number; limit: number } | null>(null);
+  const [devices, setDevices] = useState<{ list: Device[]; current: string | null } | 'error' | null>(null);
+  const [revoking, setRevoking] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle');
+  const muse = MUSES.find((m) => m.id === profile.muse) ?? MUSES[0];
+  const themeLabel = THEMES.find((t) => t.id === theme)?.label ?? theme;
+
+  const loadDevices = useCallback(async () => {
+    try {
+      const [list, session] = await Promise.all([
+        fetch('/api/auth/list-sessions').then((r) => { if (!r.ok) throw new Error(); return r.json() as Promise<Device[]>; }),
+        fetch('/api/auth/get-session').then((r) => r.json() as Promise<{ session?: { id: string } } | null>).catch(() => null),
+      ]);
+      const current = session?.session?.id ?? null;
+      list.sort((a, b) => Number(b.id === current) - Number(a.id === current) || b.updatedAt.localeCompare(a.updatedAt));
+      setDevices({ list, current });
+    } catch {
+      setDevices('error');
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/me').then((r) => (r.ok ? r.json() : null)).then((me) => {
+      if (!cancelled && me) setInfo({ tools: !!me.access?.tools, briefs: me.usage?.briefs ?? 0, limit: me.usage?.limit ?? 10 });
+    }).catch(() => {});
+    void loadDevices();
+    return () => { cancelled = true; };
+  }, [loadDevices]);
+
+  const signOutOthers = async () => {
+    setRevoking('busy');
+    try {
+      const res = await fetch('/api/auth/revoke-other-sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      if (!res.ok) throw new Error();
+      setRevoking('done');
+      await loadDevices();
+    } catch {
+      setRevoking('failed');
+    }
+  };
+
+  const others = devices && devices !== 'error' ? devices.list.filter((d) => d.id !== devices.current).length : 0;
+  const pct = info && info.limit > 0 ? Math.min(100, Math.round((info.briefs / info.limit) * 100)) : 0;
+
+  return (
+    <main id="top" className="mx-auto max-w-[1040px] px-5 pb-16 pt-8 sm:px-8 sm:pt-12" aria-labelledby="profile-title">
+      <button type="button" onClick={onBack}
+        className="themed -ml-2 inline-flex items-center gap-2 rounded-control px-2 py-1.5 font-ui text-sm font-semibold text-muted hover:bg-surface-2 hover:text-ink">
+        <Icon name="back" className="size-4" />Today's brief
+      </button>
+
+      <header className="mt-6 flex flex-col gap-6 sm:flex-row sm:items-center">
+        <Avatar account={account} museId={profile.muse} />
+        <div className="min-w-0">
+          <h1 id="profile-title" className="head text-[clamp(32px,5vw,44px)] leading-tight text-ink">{account.name || profile.name}</h1>
+          <p className="mt-1 break-words font-ui text-[15px] text-muted">{account.email}</p>
+          <p className="mt-3 inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1 font-ui text-xs font-semibold text-ink">
+            <GoogleG className="size-3.5" />Signed in with Google
+          </p>
+        </div>
+      </header>
+
+      <div className="mt-10 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="space-y-6">
+          <Card className="p-6 sm:p-7">
+            <SectionHead title="Account" />
+            <dl>
+              <Row label="Full name">{account.name || '—'}</Row>
+              <Row label="Email">{account.email}</Row>
+              <Row label="Sign-in method">Google</Row>
+              <Row label="Member since">{account.since ? longDate(account.since) : '—'}</Row>
+              <Row label="Your tools">
+                {!info ? <span className="text-muted">Checking…</span>
+                  : info.tools
+                    ? <span className="inline-flex items-center gap-1.5 text-good"><Icon name="check" className="size-4" strokeWidth={2.4} />Connected</span>
+                    : <span className="text-muted">Not connected yet</span>}
+              </Row>
+            </dl>
+            {info && !info.tools && (
+              <p className="mt-3 rounded-control bg-surface-2 p-3 font-ui text-sm text-muted">
+                For now, tools are only connected for the site owner's email. Connecting your own is coming.
+              </p>
+            )}
+          </Card>
+
+          <Card className="p-6 sm:p-7">
+            <SectionHead title="Preferences" aside={
+              <button type="button" onClick={onEdit} className="themed rounded-control border border-line px-3 py-1.5 font-ui text-[13px] font-semibold text-ink hover:bg-surface-2">Edit</button>
+            } />
+            <dl>
+              <Row label="Called">{profile.name || '—'}</Row>
+              <Row label="Guide">
+                <span className="inline-flex items-center gap-2"><img src={`/avatars/${muse.id}.png`} alt="" className="pixel size-5 object-contain" />{muse.name}</span>
+              </Row>
+              <Row label="Design">{themeLabel}</Row>
+            </dl>
+          </Card>
+        </div>
+
+        <div className="space-y-6">
+          <Card className="p-6 sm:p-7">
+            <SectionHead title="Today" />
+            {!info ? <div className="skeleton h-12 w-full" /> : (
+              <>
+                <p className="font-ui text-[15px] font-semibold text-ink">
+                  {info.briefs} of {info.limit} new {info.limit === 1 ? 'brief' : 'briefs'} used
+                </p>
+                <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuemin={0} aria-valuemax={info.limit} aria-valuenow={info.briefs} aria-label="New briefs used today">
+                  <div className={cx('h-full rounded-full', pct >= 100 ? 'bg-warn' : 'bg-accent')} style={{ width: `${pct}%` }} />
+                </div>
+                <p className="mt-3 font-ui text-sm text-muted">Opening today's saved brief is free. Only Refresh counts. Resets each day.</p>
+              </>
+            )}
+          </Card>
+
+          <Card className="p-6 sm:p-7">
+            <SectionHead title="Devices" aside={devices && devices !== 'error' ? plural(devices.list.length, 'device') : undefined} />
+            {devices === null && <div className="skeleton h-12 w-full" />}
+            {devices === 'error' && <p className="font-ui text-sm text-muted">Couldn't load your devices.</p>}
+            {devices && devices !== 'error' && (
+              <ul>
+                {devices.list.map((d) => (
+                  <li key={d.id} className="flex items-center gap-3 border-b border-line py-3 last:border-b-0">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-control bg-surface-2 text-muted"><Icon name={/iPhone|Android/.test(d.userAgent ?? '') ? 'phone' : 'device'} className="size-4" /></span>
+                    <div className="min-w-0">
+                      <p className="font-ui text-[15px] font-semibold text-ink">{deviceName(d.userAgent)}</p>
+                      <p className="font-ui text-xs text-muted">
+                        {d.id === devices.current ? 'This device' : lastActive(d.updatedAt, now)} · Signed in {new Date(d.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {others > 0 && (
+              <button type="button" onClick={signOutOthers} disabled={revoking === 'busy'}
+                className="themed mt-4 rounded-control border border-line px-4 py-2 font-ui text-sm font-semibold text-ink hover:bg-surface-2 disabled:opacity-60">
+                {revoking === 'busy' ? 'Signing out…' : 'Sign out of other devices'}
+              </button>
+            )}
+            {revoking === 'done' && others === 0 && <p className="mt-3 font-ui text-sm text-muted" aria-live="polite">Other devices are signed out.</p>}
+            {revoking === 'failed' && <p className="mt-3 font-ui text-sm text-warn" aria-live="polite">That didn't work. Try again.</p>}
+          </Card>
+
+          <Card className="p-6 sm:p-7">
+            <SectionHead title="Your data" />
+            <ul className="space-y-2 font-ui text-sm text-muted">
+              <li>Your settings, ticks and saved items follow you between devices. Ticks and saves are kept for 60 days.</li>
+              <li>Each day's brief is saved, including email senders and subjects. Email bodies are never stored.</li>
+            </ul>
+            <button type="button" onClick={onSignOut}
+              className="themed mt-5 inline-flex items-center gap-2 rounded-control border border-line px-4 py-2 font-ui text-sm font-semibold text-ink hover:bg-surface-2">
+              <Icon name="logout" className="size-4" />Sign out
+            </button>
+          </Card>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+/* ============================================================
    Settings dialog
    ============================================================ */
 
@@ -1607,6 +1827,7 @@ export default function App() {
   const started = stage !== 'onboarding';
   const [nav, setNav] = useState<NavId>('brief');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [view, setView] = useState<'brief' | 'profile'>('brief');
   const now = useNow(30_000);
   const weather = useWeather();
   const today = dayKey(now);
@@ -1630,6 +1851,7 @@ export default function App() {
     setDoneMap({});
     setSavedMap({});
     setProfile({ name: '', muse: 'ward' });
+    setView('brief');
     setNotice(msg);
   }, []);
   const expired = useCallback(() => reset('You were signed out. Sign in again.'), [reset]);
@@ -1681,6 +1903,7 @@ export default function App() {
         setSavedMap(state.saved ?? {});
         setStage(state.onboarded ? 'ready' : 'onboarding');
         setAccount(me.user);
+        setView('brief');
       } catch {
         if (!cancelled) { setNotice("Couldn't load your account. Try again in a minute."); setAccount(null); }
       }
@@ -1759,9 +1982,15 @@ export default function App() {
     if (id === 'settings') { setSettingsOpen(true); return; }
     setNav(id);
     const target = NAV.find((n) => n.id === id)?.target;
-    if (target === 'top') window.scrollTo({ top: 0, behavior: 'smooth' });
-    else if (target) document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const scroll = () => {
+      if (target === 'top') window.scrollTo({ top: 0, behavior: 'smooth' });
+      else if (target) document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    // Coming from the profile page, the brief has to be on screen before it can scroll.
+    if (view === 'profile') { setView('brief'); window.setTimeout(scroll, 0); } else scroll();
   };
+  const openProfile = () => { setView('profile'); window.scrollTo(0, 0); };
+  const closeProfile = () => { setView('brief'); window.scrollTo(0, 0); };
 
   const part = partOfDay(now.getHours());
   const reflection = REFLECTIONS[Math.floor((now.getTime() - new Date(now.getFullYear(), 0, 0).getTime()) / 864e5) % REFLECTIONS.length];
@@ -1799,7 +2028,8 @@ export default function App() {
 
   const failed = data?.sources.filter((s) => s.configured && !s.ok) ?? [];
   const menu = [
-    { label: 'Refresh brief', icon: 'refresh' as IconName, onSelect: () => load(true) },
+    { label: 'Refresh brief', icon: 'refresh' as IconName, onSelect: () => { setView('brief'); load(true); } },
+    { label: 'Profile', icon: 'user' as IconName, onSelect: openProfile },
     { label: 'Settings', icon: 'settings' as IconName, onSelect: () => setSettingsOpen(true) },
     { label: 'Replay the intro', icon: 'play' as IconName, onSelect: () => { window.speechSynthesis?.cancel(); setStage('onboarding'); } },
     { label: 'Sign out', icon: 'logout' as IconName, onSelect: () => signOut() },
@@ -1807,8 +2037,13 @@ export default function App() {
 
   return (
     <div className="min-h-dvh pb-20 md:pb-0 md:pl-[76px]">
-      <Rail active={nav} onNav={goTo} museId={profile.muse} />
+      <Rail active={nav} onNav={goTo} onProfile={openProfile} profileOpen={view === 'profile'} museId={profile.muse} />
       <TopBar now={now} theme={theme} setTheme={setTheme} menu={menu} />
+
+      {view === 'profile' ? (
+        <ProfilePage account={account} profile={profile} theme={theme} now={now}
+          onBack={closeProfile} onEdit={() => setSettingsOpen(true)} onSignOut={() => signOut()} />
+      ) : (
 
       <main id="top" className="mx-auto grid max-w-[1240px] gap-x-12 gap-y-10 px-5 pb-16 pt-10 sm:px-8 sm:pt-14 lg:grid-cols-[minmax(0,1fr)_340px]">
         {/* ---------- The daily report ---------- */}
@@ -1900,6 +2135,7 @@ export default function App() {
           {data && <SourcesCard sources={data.sources} />}
         </aside>
       </main>
+      )}
 
       <Settings open={settingsOpen} onClose={() => setSettingsOpen(false)}
         name={profile.name} setName={(n) => setProfile((p) => ({ ...p, name: n }))}

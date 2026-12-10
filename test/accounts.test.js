@@ -53,11 +53,36 @@ test('sign-in/social sends the browser to Google with the right callback', async
 
 test('userFrom reads the session cookie, and is null without one', async () => {
   const { user, cookie } = await signedInCookie(auth, { email: 'a@example.com', name: 'Ana' });
-  assert.deepEqual(await userFrom(auth, { headers: { cookie } }), { id: user.id, email: 'a@example.com', name: 'Ana', image: null });
+  const me = await userFrom(auth, { headers: { cookie } });
+  assert.deepEqual({ ...me, since: undefined }, { id: user.id, email: 'a@example.com', name: 'Ana', image: null, since: undefined });
+  assert.equal(me.since, new Date(user.createdAt).toISOString());
   assert.equal(await userFrom(auth, { headers: {} }), null);
   assert.equal(await userFrom(auth, { headers: { cookie: cookie.slice(0, -4) + 'AAAA' } }), null);
   const res = await fetch(`${base}/api/auth/get-session`, { headers: { cookie } });
   assert.equal((await res.json()).user.email, 'a@example.com');
+});
+
+test('the profile page can list devices and sign out the others', async () => {
+  const { createHmac } = await import('node:crypto');
+  const { user, cookie } = await signedInCookie(auth, { email: 'devices@example.com' });
+  const ctx = await auth.$context;
+  const other = await ctx.internalAdapter.createSession(user.id);
+  const sig = createHmac('sha256', ctx.secret).update(other.token).digest('base64');
+  const otherCookie = `${ctx.authCookies.sessionToken.name}=${encodeURIComponent(`${other.token}.${sig}`)}`;
+
+  let res = await fetch(`${base}/api/auth/list-sessions`, { headers: { cookie } });
+  assert.equal(res.status, 200);
+  const list = await res.json();
+  assert.equal(list.length, 2);
+  assert.ok(list.every((x) => 'createdAt' in x && 'userAgent' in x));
+
+  res = await fetch(`${base}/api/auth/revoke-other-sessions`, {
+    method: 'POST', headers: { cookie, origin: AUTH_ENV.BETTER_AUTH_URL, 'content-type': 'application/json' }, body: '{}',
+  });
+  assert.equal(res.status, 200);
+  res = await fetch(`${base}/api/auth/list-sessions`, { headers: { cookie } });
+  assert.equal((await res.json()).length, 1);
+  assert.equal(await userFrom(auth, { headers: { cookie: otherCookie } }), null);
 });
 
 test('authUrl rebuilds the path from either URL shape Vercel may pass', () => {

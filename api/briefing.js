@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readBody } from '../lib/auth.js';
-import { accounts, currentUser, isOwner } from '../lib/accounts.js';
+import { accounts, currentUser, isOwner, dailyLimit } from '../lib/accounts.js';
 import { makeStore } from '../lib/store.js';
 import { gatherToday } from '../lib/gather.js';
 import { buildPrompt } from '../lib/prompt.js';
@@ -12,10 +12,7 @@ export const config = { maxDuration: 60 };
 const RAW_LIST = "Couldn't build today's briefing. Here is the raw list:";
 const LIMIT_REACHED = "You've reached today's limit for new briefs. Here is the raw list:";
 
-export function dailyLimit(env) {
-  const n = Number(env.BRIEF_DAILY_LIMIT);
-  return env.BRIEF_DAILY_LIMIT !== undefined && env.BRIEF_DAILY_LIMIT !== '' && Number.isInteger(n) && n >= 0 ? n : 10;
-}
+export { dailyLimit };
 
 // Same question, items and emails give the same hash, so the saved summary can be reused.
 export function inputHash(question, items, emails) {

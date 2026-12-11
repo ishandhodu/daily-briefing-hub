@@ -187,3 +187,45 @@ test('sourceEnv: connected Google Calendar and Gmail come with the Google client
     { OPENROUTER_API_KEY: 'k', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsec', GMAIL_REFRESH_TOKEN: 'r2' });
   assert.deepEqual(sourceEnv(env, { email: 'p@x.org' }), { OPENROUTER_API_KEY: 'k' });
 });
+
+test('canvas: a feed link is checked, saved sealed, labelled with the school host, and used for the brief', async () => {
+  const fetched = [];
+  const fetchImpl = async (url) => {
+    fetched.push(String(url));
+    if (url.includes('broken')) return new Response('nope', { status: 404 });
+    if (url.includes('page')) return new Response('<html>Log in</html>');
+    return new Response('BEGIN:VCALENDAR\nEND:VCALENDAR');
+  };
+  const handler = makeConnectionsHandler({ getUser: async () => ({ id: userId, email: 'c@example.com' }), getConnections: () => conns, env: ENV, fetchImpl });
+  const post = (link) => call(handler, { method: 'POST', body: { provider: 'canvas', link } });
+
+  for (const bad of ['', 'not a link', 'http://school.instructure.com/feeds/calendars/user_a.ics',
+    'https://school.instructure.com/courses/1', 'https://localhost/feeds/calendars/user_a.ics',
+    'https://10.0.0.1/feeds/calendars/user_a.ics', 'https://[::1]/feeds/calendars/user_a.ics']) {
+    const res = await post(bad);
+    assert.equal(res.statusCode, 400, bad);
+  }
+  assert.equal(fetched.length, 0);
+  let res = await post('https://school.instructure.com/feeds/calendars/user_broken.ics');
+  assert.deepEqual([res.statusCode, res.body.error], [400, 'Feed link not found. It may have been reset; copy a fresh one']);
+  res = await post('https://school.instructure.com/feeds/calendars/user_page.ics');
+  assert.match(res.body.error, /web page/);
+  assert.deepEqual(await conns.tokens(userId), {});
+
+  res = await post(' webcal://school.instructure.com/feeds/calendars/user_abc.ics ');
+  assert.deepEqual([res.statusCode, res.body], [200, { ok: true }]);
+  const link = 'https://school.instructure.com/feeds/calendars/user_abc.ics';
+  assert.deepEqual(await conns.tokens(userId), { canvas: link });
+  const { rows } = await pg.pool.query("select token from vex_connection where provider = 'canvas'");
+  assert.ok(!rows[0].token.includes('user_abc'));
+  res = await call(handler);
+  assert.deepEqual([res.body.tools.canvas.connected, res.body.tools.canvas.label], [true, 'school.instructure.com']);
+  assert.ok(!JSON.stringify(res.body).includes('user_abc'));
+  assert.equal(sourceEnv({ CANVAS_ICS_URL: 'https://owner/feeds/calendars/o.ics' }, { email: 'c@example.com' }, { canvas: link }).CANVAS_ICS_URL, link);
+
+  res = await call(handler, { method: 'POST', body: { provider: 'todoist', link } });
+  assert.equal(res.statusCode, 400);
+  res = await call(handler, { method: 'DELETE', url: '/api/connections?provider=canvas' });
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(await conns.tokens(userId), {});
+});

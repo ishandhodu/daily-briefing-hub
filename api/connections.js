@@ -1,12 +1,14 @@
 import { accounts, currentUser, isOwner } from '../lib/accounts.js';
 import { PROVIDERS } from '../lib/connections.js';
-import { todoist, trello } from '../lib/connect.js';
+import { readBody } from '../lib/auth.js';
+import { todoist, trello, canvas } from '../lib/connect.js';
 import { google } from '../lib/google.js';
 
-const TOOLS = { todoist, trello, gcal: google, gmail: google };
+const TOOLS = { todoist, trello, gcal: google, gmail: google, canvas };
 const GOOGLE = ['gcal', 'gmail'];
 
 // GET: each tool, whether it can be connected here and whether this person has.
+// POST { provider: 'canvas', link }: check and save a Canvas calendar feed link.
 // DELETE ?provider=...: disconnect, and revoke the token with the service. Google's revoke ends every
 // permission VEX has, so a Google token is only revoked when the other Google tool isn't connected.
 export function makeConnectionsHandler({ getUser, getConnections, env = process.env, fetchImpl = fetch }) {
@@ -23,6 +25,14 @@ export function makeConnectionsHandler({ getUser, getConnections, env = process.
         }));
         return res.status(200).json({ owner: isOwner(user.email, env.OWNER_EMAILS), tools });
       }
+      if (req.method === 'POST') {
+        const body = readBody(req);
+        if (body.provider !== 'canvas') return res.status(400).json({ error: 'Unknown tool.' });
+        const checked = await canvas.check(body.link, fetchImpl);
+        if (checked.error) return res.status(400).json({ error: checked.error });
+        await connections.save(user.id, 'canvas', checked.link, checked.label);
+        return res.status(200).json({ ok: true });
+      }
       if (req.method === 'DELETE') {
         const provider = new URL(req.url, 'http://x').searchParams.get('provider');
         if (!PROVIDERS.includes(provider)) return res.status(400).json({ error: 'Unknown tool.' });
@@ -34,7 +44,7 @@ export function makeConnectionsHandler({ getUser, getConnections, env = process.
         }
         return res.status(200).json({ ok: true });
       }
-      return res.status(405).json({ error: 'Use GET or DELETE' });
+      return res.status(405).json({ error: 'Use GET, POST or DELETE' });
     } catch (err) {
       console.error('connections: unexpected error:', err.message);
       return res.status(500).json({ error: "Couldn't load your connected tools." });

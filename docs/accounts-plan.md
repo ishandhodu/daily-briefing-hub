@@ -26,10 +26,10 @@ Branch: `accounts`. `main` is production: every push to `main` deploys https://i
 
 1. **Google sign-in and the database**: done and live since 2026-12-10 (details below).
 2. **One-click Todoist and Trello** through each service's OAuth: done on `accounts`; Connect for both tested on the preview, live since 2026-12-11 (see "Step 2").
-3. **Google Calendar and Gmail** through Google OAuth, in Google's testing mode: code done on `accounts` (see "Step 3"), needs the owner setup there.
+3. **Google Calendar and Gmail** through Google OAuth, in Google's testing mode: live since 2026-12-11 (see "Step 3"). Owner setup done.
    - Reading Gmail is a "restricted" scope, so up to 100 listed test users can use it until Google approves the app, which needs a paid security assessment.
    - Babson Outlook is probably blocked by school IT. Personal Outlook.com accounts would work.
-4. **Canvas:** students can't create API keys, so people paste their Canvas calendar feed link (Calendar → Calendar Feed), with instructions.
+4. **Canvas:** students can't create API keys, so people paste their Canvas calendar feed link (Calendar → Calendar Feed), with instructions. Done on `accounts`: Connected tools -> Canvas -> Add link. `POST /api/connections {provider:'canvas', link}` checks it (https, a public host, a `/feeds/calendars/*.ics` path, fetches and must be a calendar), then saves it sealed as provider `canvas`, labelled with the host. It replaces `CANVAS_ICS_URL` in that person's brief.
 5. **The morning job and a history view** of past days' briefs.
 
 ## Step 1: where it stands

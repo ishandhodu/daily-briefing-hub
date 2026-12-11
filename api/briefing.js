@@ -27,6 +27,7 @@ export function sourceEnv(env, user, tokens = {}) {
     out.TRELLO_KEY = env.TRELLO_KEY;
     out.TRELLO_TOKEN = tokens.trello;
   }
+  if (tokens.canvas) out.CANVAS_ICS_URL = tokens.canvas;
   if ((tokens.gcal || tokens.gmail) && env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
     out.GOOGLE_CLIENT_ID = env.GOOGLE_CLIENT_ID;
     out.GOOGLE_CLIENT_SECRET = env.GOOGLE_CLIENT_SECRET;

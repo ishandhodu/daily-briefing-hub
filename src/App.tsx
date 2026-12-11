@@ -1598,13 +1598,14 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-type ToolId = 'todoist' | 'trello' | 'gcal' | 'gmail';
+type ToolId = 'todoist' | 'trello' | 'gcal' | 'gmail' | 'canvas';
 interface ToolStatus { available: boolean; connected: boolean; label: string | null; since: string | null }
 const TOOL_INFO: { id: ToolId; name: string; logo: typeof TodoistLogo; reads: string }[] = [
   { id: 'todoist', name: 'Todoist', logo: TodoistLogo, reads: "Today's and overdue tasks" },
   { id: 'trello', name: 'Trello', logo: TrelloLogo, reads: 'Cards due today, from every board' },
   { id: 'gcal', name: 'Google Calendar', logo: GoogleCalendarLogo, reads: "Today's events from your calendars" },
   { id: 'gmail', name: 'Gmail', logo: GmailLogo, reads: 'Last 24 hours of inbox: sender, subject, first line' },
+  { id: 'canvas', name: 'Canvas', logo: CanvasLogo, reads: 'Assignments due in the next two weeks' },
 ];
 const connectHref = (id: ToolId) => (id === 'gcal' || id === 'gmail' ? `/api/google-connect?tool=${id}` : `/api/${id}-connect`);
 const CONNECT_RESULT: Record<string, string> = {
@@ -1622,6 +1623,7 @@ const CONNECT_RESULT: Record<string, string> = {
 function ConnectedTools({ notice, onChange }: { notice: string; onChange: () => void }) {
   const [data, setData] = useState<{ owner: boolean; tools: Record<ToolId, ToolStatus> } | 'error' | null>(null);
   const [busy, setBusy] = useState<ToolId | null>(null);
+  const [canvasForm, setCanvasForm] = useState<{ open: boolean; link: string; error: string; saving: boolean }>({ open: false, link: '', error: '', saving: false });
   const loadTools = useCallback(async () => {
     try {
       const res = await fetch('/api/connections');
@@ -1641,6 +1643,24 @@ function ConnectedTools({ notice, onChange }: { notice: string; onChange: () => 
     onChange();
   };
 
+  const saveCanvas = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCanvasForm((f) => ({ ...f, saving: true, error: '' }));
+    try {
+      const res = await fetch('/api/connections', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'canvas', link: canvasForm.link }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "Couldn't save the link. Try again.");
+      setCanvasForm({ open: false, link: '', error: '', saving: false });
+      await loadTools();
+      onChange();
+    } catch (err) {
+      setCanvasForm((f) => ({ ...f, saving: false, error: err instanceof Error ? err.message : "Couldn't save the link. Try again." }));
+    }
+  };
+
   return (
     <Card className="p-6 sm:p-7" id="tools">
       <SectionHead title="Connected tools" />
@@ -1653,7 +1673,8 @@ function ConnectedTools({ notice, onChange }: { notice: string; onChange: () => 
             {TOOL_INFO.map(({ id, name, logo: Logo, reads }) => {
               const t = data.tools[id];
               return (
-                <li key={id} className="flex items-center gap-3 border-b border-line py-3.5 last:border-b-0">
+                <li key={id} className="border-b border-line py-3.5 last:border-b-0">
+                <div className="flex items-center gap-3">
                   <Logo className="size-9 shrink-0" />
                   <div className="min-w-0 flex-1">
                     <p className="font-ui text-[15px] font-semibold text-ink">{name}</p>
@@ -1666,12 +1687,37 @@ function ConnectedTools({ notice, onChange }: { notice: string; onChange: () => 
                       className="themed shrink-0 rounded-control border border-line px-3 py-1.5 font-ui text-[13px] font-semibold text-ink hover:bg-surface-2 disabled:opacity-60">
                       {busy === id ? 'Disconnecting…' : 'Disconnect'}
                     </button>
+                  ) : id === 'canvas' ? (
+                    <button type="button" onClick={() => setCanvasForm((f) => ({ ...f, open: !f.open, error: '' }))} aria-expanded={canvasForm.open}
+                      className={cx('themed shrink-0 rounded-control px-3 py-1.5 font-ui text-[13px] font-semibold',
+                        canvasForm.open ? 'border border-line text-ink hover:bg-surface-2' : 'bg-accent text-on-accent hover:opacity-90')}>
+                      {canvasForm.open ? 'Cancel' : 'Add link'}
+                    </button>
                   ) : t.available ? (
                     <a href={connectHref(id)}
                       className="themed shrink-0 rounded-control bg-accent px-3 py-1.5 font-ui text-[13px] font-semibold text-on-accent hover:opacity-90">
                       Connect
                     </a>
                   ) : null}
+                </div>
+                {id === 'canvas' && !t.connected && canvasForm.open && (
+                  <form onSubmit={saveCanvas} className="mt-3 space-y-2">
+                    <label htmlFor="canvas-link" className="block font-ui text-xs text-muted">
+                      In Canvas, open <b className="text-ink">Calendar</b>, then <b className="text-ink">Calendar Feed</b> (bottom right), and copy the link. Keep it private: anyone with it can see your assignments.
+                    </label>
+                    <div className="flex gap-2">
+                      <input id="canvas-link" type="url" inputMode="url" autoComplete="off" spellCheck={false} required
+                        placeholder="https://school.instructure.com/feeds/calendars/user_….ics"
+                        value={canvasForm.link} onChange={(e) => setCanvasForm((f) => ({ ...f, link: e.target.value }))}
+                        className="themed min-w-0 flex-1 rounded-control border border-line bg-surface px-3 py-1.5 font-ui text-[13px] text-ink placeholder:text-muted" />
+                      <button type="submit" disabled={canvasForm.saving || !canvasForm.link.trim()}
+                        className="themed shrink-0 rounded-control bg-accent px-3 py-1.5 font-ui text-[13px] font-semibold text-on-accent hover:opacity-90 disabled:opacity-60">
+                        {canvasForm.saving ? 'Checking…' : 'Save'}
+                      </button>
+                    </div>
+                    {canvasForm.error && <p className="font-ui text-xs font-semibold text-warn" role="alert">{canvasForm.error}</p>}
+                  </form>
+                )}
                 </li>
               );
             })}

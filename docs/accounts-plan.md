@@ -2,7 +2,16 @@
 
 Goal: turn VEX from a one-person app behind a shared password into an app anyone can sign up for, connect their own tools with one click, and come back to their saved history.
 
-Branch: `accounts`. `main` is production: every push to `main` deploys https://ishan-briefing-hub.vercel.app, so keep this work off `main` until the setup below is done.
+Branch: `accounts`. `main` is production: every push to `main` deploys https://ishan-briefing-hub.vercel.app. Work on `accounts` and merge when the owner says so.
+
+## Status (2026-12-11): all five steps live
+
+Open items, most useful first:
+- Times are New York time for everyone (`TZ` in `lib/today.js`). Storing each person's time zone is the next real feature for users outside the US East Coast.
+- Owner: set an OpenRouter credit limit (the only site-wide spending cap), and delete `APP_PASSWORD` from Vercel (unused).
+- Previews share the live database and `BETTER_AUTH_SECRET`; give previews their own Neon branch before anyone else pushes branches.
+- Google app is unverified (warning screen, 100-user cap, Gmail may need verification). Verification needs a custom domain and a demo video.
+- Optional: `VITE_SUPPORT_EMAIL` for a contact line on /privacy and /terms.
 
 ## Decisions already made
 
@@ -26,8 +35,8 @@ Branch: `accounts`. `main` is production: every push to `main` deploys https://i
 
 1. **Google sign-in and the database**: done and live since 2026-12-10 (details below).
 2. **One-click Todoist and Trello** through each service's OAuth: done on `accounts`; Connect for both tested on the preview, live since 2026-12-11 (see "Step 2").
-3. **Google Calendar and Gmail** through Google OAuth, in Google's testing mode: live since 2026-12-11 (see "Step 3"). Owner setup done.
-   - Reading Gmail is a "restricted" scope, so up to 100 listed test users can use it until Google approves the app, which needs a paid security assessment.
+3. **Google Calendar and Gmail** through Google OAuth: live since 2026-12-11 (see "Step 3"). Owner setup done. The Google app was published (In production, unverified) on 2026-12-11, so no test-user list is needed.
+   - Unverified: users see Google's warning (Advanced, then Go to ...), and Google caps the app at 100 users. Gmail is a "restricted" scope; full verification would need a demo video, a custom domain and, for Gmail, a paid security assessment.
    - Babson Outlook is probably blocked by school IT. Personal Outlook.com accounts would work.
 4. **Canvas:** students can't create API keys, so people paste their Canvas calendar feed link (Calendar → Calendar Feed), with instructions. Done on `accounts`: Connected tools -> Canvas -> Add link. `POST /api/connections {provider:'canvas', link}` checks it (https, a public host, a `/feeds/calendars/*.ics` path, fetches and must be a calendar), then saves it sealed as provider `canvas`, labelled with the host. It replaces `CANVAS_ICS_URL` in that person's brief.
 5. **The morning job and a history view** of past days' briefs. Done on `accounts`:
@@ -115,13 +124,13 @@ Owner setup for step 2:
 - Gmail (`lib/sources/gmail-api.js`): same query and limits as the IMAP reader, metadata only (From, To, Cc, Subject, labels, Gmail's snippet). Tabs come from `CATEGORY_*` labels.
 - A connected account wins over the owner's `GCAL_PERSONAL_ICS_URL` and Gmail app password.
 - Disconnect revokes at Google only when the other Google tool isn't connected (Google's revoke ends every permission).
-- Testing mode: only listed test users can connect, and Google ends access after 7 days. Leaving testing mode needs verification (calendar) and a paid security assessment (Gmail).
+- Was in Testing (listed test users only, access ended after 7 days) until 2026-12-11; now In production, unverified.
 
 Owner setup for step 3:
 
 1. Google Cloud Console, same project as sign-in: APIs & Services -> Library -> enable **Google Calendar API** and **Gmail API**.
 2. Google Auth Platform -> Data access -> Add or remove scopes: `.../auth/calendar.readonly` and `.../auth/gmail.readonly`.
-3. Audience: stay in Testing, add each person's Gmail address as a test user.
+3. Audience: published (In production). No test users needed.
 4. Clients -> the web client -> Authorized redirect URIs: add `https://daily-briefing-hub-git-accounts-ishandh8-8391s-projects.vercel.app/api/google-connect` and `https://ishan-briefing-hub.vercel.app/api/google-connect`.
 
 ## Setup the owner has to do (needed before merging to main)

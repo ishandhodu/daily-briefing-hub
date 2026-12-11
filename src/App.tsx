@@ -127,7 +127,7 @@ type SavedItem = { key: string; title: string; time: string | null };
 type Profile = { name: string; muse: MuseId };
 interface ServerState {
   theme?: Theme;
-  profile?: Partial<Profile>;
+  profile?: Partial<Profile> & { museChangedAt?: string };
   onboarded?: boolean;
   done?: Record<string, string[]>;
   saved?: Record<string, SavedItem[]>;
@@ -286,6 +286,7 @@ const PATHS = {
   board: 'M4.5 4.5h15v15h-15zM9.5 4.5v15M14.5 4.5v9',
   school: 'M2.5 9.5 12 5l9.5 4.5L12 14 2.5 9.5ZM6.5 11.5v4c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5v-4M21.5 9.5V15',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+  lock: 'M6.5 11h11v9h-11zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
   user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20.5c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5',
   device: 'M3.5 5.5h17v11h-17zM9 20h6M12 16.5V20',
   phone: 'M7.5 3h9v18h-9zM11 18h2',
@@ -651,7 +652,8 @@ const CONNECTORS: { id: string; name: string; what: string; icon: IconName }[] =
 ];
 const STEPS = ['Welcome', 'Connect', 'Guide', 'Look', 'Ready'];
 
-function Onboarding({ name, setName, museId, setMuse, theme, setTheme, onBuild, onSignOut }: {
+function Onboarding({ name, setName, museId, setMuse, theme, setTheme, onBuild, onSignOut, lock }: {
+  lock: GuideLock;
   name: string; setName: (n: string) => void; museId: MuseId; setMuse: (m: MuseId) => void;
   theme: Theme; setTheme: (t: Theme) => void; onBuild: () => void; onSignOut: () => void;
 }) {
@@ -753,7 +755,7 @@ function Onboarding({ name, setName, museId, setMuse, theme, setTheme, onBuild, 
         {step === 2 && (
           <section>
             {title('Choose your guide')}
-            <p className="mt-4 max-w-[52ch] text-lg text-muted">Your guide reads the day with you and points out what matters. You can change it any time.</p>
+            <p className="mt-4 max-w-[52ch] text-lg text-muted">Your guide reads the day with you and points out what matters.</p>
             <div className="mt-8 flex items-center gap-5">
               <div className="themed grid size-24 shrink-0 place-items-center rounded-full border border-line bg-accent-soft">
                 <img key={muse.id} src={`/avatars/${muse.id}.png`} alt="" className="pixel vex-pop size-16 object-contain" />
@@ -766,12 +768,14 @@ function Onboarding({ name, setName, museId, setMuse, theme, setTheme, onBuild, 
             <div role="radiogroup" aria-label="Guide" className="mt-6 grid grid-cols-4 gap-2 sm:grid-cols-6">
               {MUSES.map((m) => (
                 <button key={m.id} type="button" role="radio" aria-checked={m.id === museId} onClick={() => setMuse(m.id)}
-                  className={cx('themed flex flex-col items-center gap-1 rounded-control border p-2.5 font-ui text-[11px] font-bold',
-                    m.id === museId ? 'border-accent bg-accent-soft text-ink' : 'border-line bg-surface text-muted hover:text-ink')}>
+                  disabled={lock.locked && m.id !== museId}
+                  className={cx('themed flex flex-col items-center gap-1 rounded-control border p-2.5 font-ui text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-40',
+                    m.id === museId ? 'border-accent bg-accent-soft text-ink' : 'border-line bg-surface text-muted enabled:hover:text-ink')}>
                   <img src={`/avatars/${m.id}.png`} alt="" className="pixel size-9 object-contain" />{m.name}
                 </button>
               ))}
             </div>
+            <GuideNote lock={lock} className="mt-4" />
           </section>
         )}
 
@@ -973,7 +977,7 @@ function Menu({ items }: { items: { label: string; icon: IconName; onSelect: () 
   );
 }
 
-function TopBar({ now, theme, setTheme, menu }: { now: Date; theme: Theme; setTheme: (t: Theme) => void; menu: { label: string; icon: IconName; onSelect: () => void }[] }) {
+function TopBar({ now, menu }: { now: Date; menu: { label: string; icon: IconName; onSelect: () => void }[] }) {
   const [shared, setShared] = useState<'idle' | 'copied' | 'failed'>('idle');
   useEffect(() => {
     if (shared === 'idle') return;
@@ -992,7 +996,6 @@ function TopBar({ now, theme, setTheme, menu }: { now: Date; theme: Theme; setTh
           <span className="sm:hidden">{now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
           <span className="hidden sm:inline">{now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</span>
         </p>
-        <ThemeSwitcher theme={theme} setTheme={setTheme} />
         <button type="button" onClick={share} aria-live="polite"
           className={cx('themed hidden items-center gap-2 rounded-control border px-3 py-2 font-ui text-[13px] font-semibold sm:flex',
             shared === 'copied' ? 'border-accent text-accent' : 'border-line text-ink hover:bg-surface-2')}>
@@ -1246,7 +1249,24 @@ function museGuidance(id: MuseId, c: DayContext): { lead: string; body: string }
   }
 }
 
-function MusePanel({ museId, setMuse, ctx }: { museId: MuseId; setMuse: (id: MuseId) => void; ctx: DayContext | null }) {
+// The guide is free to pick during first-time setup; after that, one change a week (the server
+// enforces it too: lib/store.js mergeState).
+const GUIDE_LOCK_DAYS = 7;
+interface GuideLock { firstTime: boolean; locked: boolean; until: Date | null }
+function GuideNote({ lock, className = '' }: { lock: GuideLock; className?: string }) {
+  const text = lock.firstTime
+    ? 'Pick freely now. Once you start, you can change your guide once a week.'
+    : lock.locked && lock.until
+      ? `You can change your guide once a week. Next change: ${lock.until.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}.`
+      : 'You can change your guide once a week. Picking a new one now starts the week again.';
+  return (
+    <p className={cx('flex items-start gap-1.5 font-ui text-xs font-semibold text-muted', className)}>
+      {lock.locked && <Icon name="lock" className="mt-px size-3.5 shrink-0" />}{text}
+    </p>
+  );
+}
+
+function MusePanel({ museId, setMuse, ctx, lock }: { museId: MuseId; setMuse: (id: MuseId) => void; ctx: DayContext | null; lock: GuideLock }) {
   const muse = MUSES.find((m) => m.id === museId) ?? MUSES[0];
   const guide = ctx ? museGuidance(muse.id, ctx) : null;
   return (
@@ -1274,13 +1294,15 @@ function MusePanel({ museId, setMuse, ctx }: { museId: MuseId; setMuse: (id: Mus
       <div role="radiogroup" aria-label="Choose a guide" className="mt-6 grid grid-cols-6 gap-1.5">
         {MUSES.map((m) => (
           <button key={m.id} type="button" role="radio" aria-checked={m.id === museId} onClick={() => setMuse(m.id)}
+            disabled={lock.locked && m.id !== museId}
             title={`${m.name}, ${m.role}`} aria-label={`${m.name}, ${m.role}`}
-            className={cx('themed grid aspect-square place-items-center rounded-control border',
-              m.id === museId ? 'border-accent bg-accent-soft' : 'border-transparent hover:border-line hover:bg-surface-2')}>
+            className={cx('themed grid aspect-square place-items-center rounded-control border disabled:cursor-not-allowed disabled:opacity-40',
+              m.id === museId ? 'border-accent bg-accent-soft' : 'border-transparent enabled:hover:border-line enabled:hover:bg-surface-2')}>
             <img src={`/avatars/${m.id}.png`} alt="" className="pixel size-7 object-contain" />
           </button>
         ))}
       </div>
+      <GuideNote lock={lock} className="mt-3" />
     </Card>
   );
 }
@@ -2053,7 +2075,8 @@ function ProfilePage({ account, profile, theme, now, connectNotice, onBack, onEd
    Settings dialog
    ============================================================ */
 
-function Settings({ open, onClose, name, setName, museId, setMuse, theme, setTheme }: {
+function Settings({ open, onClose, name, setName, museId, setMuse, theme, setTheme, lock }: {
+  lock: GuideLock;
   open: boolean; onClose: () => void; name: string; setName: (n: string) => void;
   museId: MuseId; setMuse: (m: MuseId) => void; theme: Theme; setTheme: (t: Theme) => void;
 }) {
@@ -2068,7 +2091,7 @@ function Settings({ open, onClose, name, setName, museId, setMuse, theme, setThe
   return (
     <dialog ref={ref} onClose={onClose} aria-labelledby="settings-title"
       className="themed m-auto w-[min(480px,calc(100vw-32px))] rounded-card border border-line bg-surface p-0 text-ink shadow-card backdrop:bg-black/40">
-      <form method="dialog" onSubmit={() => setName(draft.trim().slice(0, 24) || 'Ishan')} className="p-7">
+      <form method="dialog" onSubmit={() => setName(draft.trim().slice(0, 24) || name)} className="p-7">
         <div className="flex items-center justify-between">
           <h2 id="settings-title" className="head text-2xl">Settings</h2>
           <IconButton label="Close settings" icon="close" onClick={onClose} />
@@ -2082,12 +2105,14 @@ function Settings({ open, onClose, name, setName, museId, setMuse, theme, setThe
         <div role="radiogroup" aria-label="Guide" className="mt-1.5 grid grid-cols-4 gap-2 sm:grid-cols-6">
           {MUSES.map((m) => (
             <button key={m.id} type="button" role="radio" aria-checked={m.id === museId} onClick={() => setMuse(m.id)}
-              className={cx('themed flex flex-col items-center gap-1 rounded-control border p-2 font-ui text-[11px] font-semibold',
-                m.id === museId ? 'border-accent bg-accent-soft text-ink' : 'border-line text-muted hover:text-ink')}>
+              disabled={lock.locked && m.id !== museId}
+              className={cx('themed flex flex-col items-center gap-1 rounded-control border p-2 font-ui text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-40',
+                m.id === museId ? 'border-accent bg-accent-soft text-ink' : 'border-line text-muted enabled:hover:text-ink')}>
               <img src={`/avatars/${m.id}.png`} alt="" className="pixel size-8 object-contain" />{m.name}
             </button>
           ))}
         </div>
+        <GuideNote lock={lock} className="mt-2" />
         <div className="mt-7 flex justify-end gap-2">
           <button type="button" onClick={onClose} className="themed rounded-control px-4 py-2.5 font-ui text-sm font-semibold text-ink hover:bg-surface-2">Cancel</button>
           <button type="submit" className="themed rounded-control bg-accent px-5 py-2.5 font-ui text-sm font-semibold text-on-accent hover:opacity-90">Save</button>
@@ -2104,6 +2129,9 @@ function Settings({ open, onClose, name, setName, museId, setMuse, theme, setThe
 export default function App() {
   const [theme, setTheme] = usePersistent<Theme>(KEY.theme, 'focus');
   const [profile, setProfile] = useState<Profile>({ name: '', muse: 'ward' });
+  // Whether first-time setup is done, and when the guide was last locked in (see GUIDE_LOCK_DAYS).
+  const [onboarded, setOnboarded] = useState(false);
+  const [guideChangedAt, setGuideChangedAt] = useState<string | null>(null);
   // undefined while checking, null when signed out.
   const [account, setAccount] = useState<Account | null | undefined>(undefined);
   const [notice, setNotice] = useState('');
@@ -2205,6 +2233,8 @@ export default function App() {
         for (const [day, list] of Object.entries(state.saved ?? {})) synced.current[`saved:${day}`] = JSON.stringify(list);
         setTheme(nextTheme);
         setProfile(nextProfile);
+        setOnboarded(Boolean(state.onboarded));
+        setGuideChangedAt(state.profile?.museChangedAt ?? null);
         setDoneMap(state.done ?? {});
         setSavedMap(state.saved ?? {});
         setStage(state.onboarded ? 'ready' : 'onboarding');
@@ -2325,14 +2355,25 @@ export default function App() {
   }, [data, plan, school, part, profile.name, weather]);
   const minutes = Math.max(1, Math.round(script.split(/\s+/).length / 160));
   const finishBuild = useCallback(() => { setStage('ready'); window.scrollTo(0, 0); }, []);
-  const finishIntro = () => { save({ onboarded: true }); setStage('building'); };
+  const finishIntro = () => {
+    save({ onboarded: true });
+    if (!onboarded) { setOnboarded(true); setGuideChangedAt(new Date().toISOString()); }
+    setStage('building');
+  };
+  const guideUntil = onboarded && guideChangedAt ? new Date(Date.parse(guideChangedAt) + GUIDE_LOCK_DAYS * 864e5) : null;
+  const guideLock: GuideLock = { firstTime: !onboarded, locked: Boolean(guideUntil && now < guideUntil), until: guideUntil };
+  const chooseGuide = (m: MuseId) => {
+    if (m === profile.muse || guideLock.locked) return;
+    setProfile((p) => ({ ...p, muse: m }));
+    if (onboarded) setGuideChangedAt(new Date().toISOString());
+  };
 
   if (account === undefined) return <main className="vex-dots min-h-dvh" aria-busy="true" />;
   if (!account) return <SignIn notice={notice} />;
   if (stage === 'onboarding') {
     return (
       <Onboarding name={profile.name} setName={(n) => setProfile((p) => ({ ...p, name: n }))}
-        museId={profile.muse} setMuse={(m) => setProfile((p) => ({ ...p, muse: m }))}
+        museId={profile.muse} setMuse={chooseGuide} lock={guideLock}
         theme={theme} setTheme={setTheme} onBuild={finishIntro} onSignOut={() => signOut()} />
     );
   }
@@ -2353,7 +2394,7 @@ export default function App() {
   return (
     <div className="min-h-dvh pb-20 md:pb-0 md:pl-[76px]">
       <Rail active={nav} onNav={goTo} onProfile={openProfile} profileOpen={view === 'profile'} museId={profile.muse} />
-      <TopBar now={now} theme={theme} setTheme={setTheme} menu={menu} />
+      <TopBar now={now} menu={menu} />
 
       {view === 'profile' ? (
         <ProfilePage account={account} profile={profile} theme={theme} now={now} connectNotice={connectNotice}
@@ -2448,7 +2489,7 @@ export default function App() {
 
         {/* ---------- Muse and context ---------- */}
         <aside className="min-w-0 space-y-5 lg:sticky lg:top-24 lg:self-start" aria-label="Your guide and insights">
-          <MusePanel museId={profile.muse} setMuse={(m) => setProfile((p) => ({ ...p, muse: m }))} ctx={ctx} />
+          <MusePanel museId={profile.muse} setMuse={chooseGuide} ctx={ctx} lock={guideLock} />
           <SavedCard items={saved} remove={removeSaved} />
           {data && <SourcesCard sources={data.sources} />}
         </aside>
@@ -2457,7 +2498,7 @@ export default function App() {
 
       <Settings open={settingsOpen} onClose={() => setSettingsOpen(false)}
         name={profile.name} setName={(n) => setProfile((p) => ({ ...p, name: n }))}
-        museId={profile.muse} setMuse={(m) => setProfile((p) => ({ ...p, muse: m }))}
+        museId={profile.muse} setMuse={chooseGuide} lock={guideLock}
         theme={theme} setTheme={setTheme} />
     </div>
   );

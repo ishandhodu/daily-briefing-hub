@@ -83,3 +83,34 @@ test('claimModelCall counts atomically and stops at the limit, even for requests
   assert.equal(await store.claimModelCall(userId, '2026-12-01', 3), 1, 'each day starts again');
   assert.equal(await store.claimModelCall(userId, '2026-12-02', 0), null, 'a limit of 0 allows none');
 });
+
+test('guide: free during setup, locked when setup ends, then one change a week', () => {
+  const day = (n) => new Date(Date.UTC(2026, 11, n, 12));
+  // During setup: any number of changes.
+  let s = mergeState(null, { profile: { muse: 'ward' } }, day(1));
+  s = mergeState(s, { profile: { muse: 'scarlet' } }, day(1));
+  assert.equal(s.profile.muse, 'scarlet');
+  assert.equal(s.profile.museChangedAt, undefined);
+  // Finishing setup locks the pick.
+  s = mergeState(s, { onboarded: true }, day(1));
+  assert.equal(s.profile.museChangedAt, day(1).toISOString());
+  // Within the week: refused, the name still saves.
+  s = mergeState(s, { profile: { name: 'Sam', muse: 'grub' } }, day(5));
+  assert.deepEqual([s.profile.muse, s.profile.name], ['scarlet', 'Sam']);
+  // A week later: allowed once, which starts a new week.
+  s = mergeState(s, { profile: { muse: 'grub' } }, day(8));
+  assert.equal(s.profile.muse, 'grub');
+  s = mergeState(s, { profile: { muse: 'ward' } }, day(9));
+  assert.equal(s.profile.muse, 'grub');
+  // Sending the same guide again changes nothing.
+  assert.equal(mergeState(s, { profile: { muse: 'grub' } }, day(9)).profile.museChangedAt, day(8).toISOString());
+  // The page can't set the lock time itself.
+  assert.deepEqual(cleanPatch({ profile: { muse: 'ward', museChangedAt: '2000-01-01' } }).profile, { muse: 'ward' });
+});
+
+test('guide: someone who finished setup before the lock existed can change once, then it locks', () => {
+  let s = { onboarded: true, profile: { name: 'A', muse: 'ward' } };
+  s = mergeState(s, { profile: { muse: 'grub' } }, new Date('2026-12-11T12:00:00Z'));
+  assert.equal(s.profile.muse, 'grub');
+  assert.equal(mergeState(s, { profile: { muse: 'ward' } }, new Date('2026-12-12T12:00:00Z')).profile.muse, 'grub');
+});

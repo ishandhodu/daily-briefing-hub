@@ -39,6 +39,68 @@ export function sourceEnv(env, user, tokens = {}) {
 
 const NO_CONNECTIONS = { tokens: async () => ({}) };
 
+// Builds (or reuses) one person's brief for the day and saves it. Shared by the page and the
+// morning job. Returns the payload the page shows.
+export async function buildBrief({ user, question, refresh = false, when, env, store, tokens, gather, ask }) {
+  const day = todayBounds(when).dateKey;
+  const saved = await store.getBrief(user.id, day);
+  // Opening VEX shows today's saved brief; only Refresh builds a new one. The exception is a brief
+  // saved before this person's tools were connected: it would stay empty all day, so it is rebuilt.
+  const builtWithoutTools = saved && !(saved.payload.sources ?? []).some((s) => s.configured);
+  const stale = builtWithoutTools && (isOwner(user.email, env.OWNER_EMAILS) || Object.keys(tokens).length > 0);
+  if (saved && refresh !== true && !stale) return saved.payload;
+
+  const { items, emails = [], sources, school = { assignments: [] }, projects = null } = await gather(sourceEnv(env, user, tokens), when);
+  const hash = inputHash(question, items, emails);
+  let modelCalls = saved?.modelCalls ?? 0;
+  const finish = async (payload) => {
+    try {
+      await store.putBrief(user.id, day, { inputHash: hash, payload, modelCalls });
+    } catch (err) {
+      console.error('briefing: save failed:', err.message);
+    }
+    return payload;
+  };
+
+  // Sections the model never touches ride along with every answer.
+  const extra = { school, projects };
+  if (!items.length && !emails.length) {
+    const message = sources.some((s) => s.configured) ? 'Nothing due or scheduled today.' : 'No tools connected yet.';
+    return finish({ status: 'empty', message, sources, ...extra });
+  }
+  const fallback = (message = RAW_LIST) => finish({
+    status: 'model_error',
+    message,
+    entries: rawEntries(items),
+    email: rawEmails(emails),
+    sources,
+    ...extra,
+  });
+  if (!env.OPENROUTER_API_KEY) return fallback();
+  // Only spam tabs (Promotions, Social, Forums) and nothing due: no model needed.
+  if (!items.length && !emails.some(forModel)) {
+    return finish({ status: 'ok', note: '', entries: [], email: rawEmails(emails), sources, ...extra });
+  }
+  // Nothing changed since the saved summary: reuse it instead of asking the model again.
+  if (saved && saved.inputHash === hash && ['ok', 'offtopic'].includes(saved.payload.status)) {
+    return finish({ ...saved.payload, sources, ...extra });
+  }
+  if (modelCalls >= dailyLimit(env)) return fallback(LIMIT_REACHED);
+
+  let reply;
+  try {
+    modelCalls += 1;
+    const prompt = buildPrompt(question, items, day, emails);
+    reply = parseModelReply(await ask(prompt, env.OPENROUTER_API_KEY), items, emails);
+  } catch (err) {
+    console.error('briefing: model failed:', err.message);
+    return fallback();
+  }
+  if (reply.offTopic) return finish({ status: 'offtopic', message: reply.note || 'I only answer questions about your day.', sources, ...extra });
+  if (!reply.entries.length && !(reply.email && reply.email.summary)) return fallback();
+  return finish({ status: 'ok', note: reply.note, entries: reply.entries, email: reply.email, sources, ...extra });
+}
+
 export function makeBriefingHandler({ gather, ask, env, now, getUser, getStore, getConnections = () => NO_CONNECTIONS }) {
   return async function handler(req, res) {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST' });
@@ -49,66 +111,11 @@ export function makeBriefingHandler({ gather, ask, env, now, getUser, getStore, 
       const question = typeof body.question === 'string' ? body.question.trim() : '';
       if (!question) return res.status(400).json({ error: 'Type a question or use the default.' });
       if (question.length > 500) return res.status(400).json({ error: 'Keep the question under 500 characters.' });
-
-      const when = now();
-      const day = todayBounds(when).dateKey;
-      const store = getStore();
-      const [saved, tokens] = await Promise.all([store.getBrief(user.id, day), getConnections().tokens(user.id)]);
-      // Opening VEX shows today's saved brief; only Refresh builds a new one. The exception is a brief
-      // saved before this person's tools were connected: it would stay empty all day, so it is rebuilt.
-      const builtWithoutTools = saved && !(saved.payload.sources ?? []).some((s) => s.configured);
-      const stale = builtWithoutTools && (isOwner(user.email, env.OWNER_EMAILS) || Object.keys(tokens).length > 0);
-      if (saved && body.refresh !== true && !stale) return res.status(200).json(saved.payload);
-
-      const { items, emails = [], sources, school = { assignments: [] }, projects = null } = await gather(sourceEnv(env, user, tokens), when);
-      const hash = inputHash(question, items, emails);
-      let modelCalls = saved?.modelCalls ?? 0;
-      const finish = async (payload) => {
-        try {
-          await store.putBrief(user.id, day, { inputHash: hash, payload, modelCalls });
-        } catch (err) {
-          console.error('briefing: save failed:', err.message);
-        }
-        return res.status(200).json(payload);
-      };
-
-      // Sections the model never touches ride along with every answer.
-      const extra = { school, projects };
-      if (!items.length && !emails.length) {
-        const message = sources.some((s) => s.configured) ? 'Nothing due or scheduled today.' : 'No tools connected yet.';
-        return finish({ status: 'empty', message, sources, ...extra });
-      }
-      const fallback = (message = RAW_LIST) => finish({
-        status: 'model_error',
-        message,
-        entries: rawEntries(items),
-        email: rawEmails(emails),
-        sources,
-        ...extra,
+      const tokens = await getConnections().tokens(user.id);
+      const payload = await buildBrief({
+        user, question, refresh: body.refresh === true, when: now(), env, store: getStore(), tokens, gather, ask,
       });
-      if (!env.OPENROUTER_API_KEY) return fallback();
-      // Only spam tabs (Promotions, Social, Forums) and nothing due: no model needed.
-      if (!items.length && !emails.some(forModel)) {
-        return finish({ status: 'ok', note: '', entries: [], email: rawEmails(emails), sources, ...extra });
-      }
-      // Nothing changed since the saved summary: reuse it instead of asking the model again.
-      if (saved && saved.inputHash === hash && ['ok', 'offtopic'].includes(saved.payload.status)) {
-        return finish({ ...saved.payload, sources, ...extra });
-      }
-      if (modelCalls >= dailyLimit(env)) return fallback(LIMIT_REACHED);
-
-      let reply;
-      try {
-        modelCalls += 1;
-        const prompt = buildPrompt(question, items, todayBounds(when).dateKey, emails);
-        reply = parseModelReply(await ask(prompt, env.OPENROUTER_API_KEY), items, emails);
-      } catch (err) {
-        console.error('briefing: model failed:', err.message);
-        return fallback();
-      }
-      if (reply.offTopic) return finish({ status: 'offtopic', message: reply.note || 'I only answer questions about your day.', sources, ...extra });
-      if (!reply.entries.length && !(reply.email && reply.email.summary)) return fallback();
-      return finish({ status: 'ok', note: reply.note, entries: reply.entries, email: reply.email, sources, ...extra });
+      return res.status(200).json(payload);
     } catch (err) {
       console.error('briefing: unexpected error:', err.message);
       return res.status(500).json({ error: "Couldn't build today's briefing." });

@@ -1,8 +1,28 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/api/auth/:path*", "destination": "/api/auth?__path=:path*" }
-  ]
+    {
+      "source": "/api/auth/:path*",
+      "destination": "/api/auth?__path=:path*"
+    }
+  ],
+  "functions": {
+    "api/morning.js": {
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
+    }
+  },
+  "schedules": {
+    "morning": {
+      "schedule": "45 5 * * *",
+      "timezone": "America/New_York",
+      "function": "api/morning"
+    }
+  }
 }

@@ -27,7 +27,7 @@ export async function activeUsers(pool, days = ACTIVE_DAYS) {
 }
 
 // Returns counts only: the logs never name anyone.
-export async function runMorning({ users, getTokens, store, env, when, gather, ask }) {
+export async function runMorning({ users, getTokens, saveToken = async () => {}, store, env, when, gather, ask }) {
   const result = { built: 0, skipped: 0, failed: 0 };
   const queue = [...users];
   const worker = async () => {
@@ -35,7 +35,7 @@ export async function runMorning({ users, getTokens, store, env, when, gather, a
       try {
         const tokens = await getTokens(user.id);
         if (!isOwner(user.email, env.OWNER_EMAILS) && Object.keys(tokens).length === 0) { result.skipped += 1; continue; }
-        await buildBrief({ user, question: QUESTION, when, env, store, tokens, gather, ask });
+        await buildBrief({ user, question: QUESTION, when, env, store, tokens, gather, ask, saveToken: (p, t) => saveToken(user.id, p, t) });
         result.built += 1;
       } catch (err) {
         result.failed += 1;
@@ -58,6 +58,7 @@ export const POST = handleSchedule(async (metadata) => {
   const result = await runMorning({
     users: await activeUsers(pool),
     getTokens: (id) => connections.tokens(id),
+    saveToken: (id, provider, token) => connections.updateToken(id, provider, token),
     store: makeStore(pool),
     env: process.env,
     when,

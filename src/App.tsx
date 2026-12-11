@@ -1632,13 +1632,14 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-type ToolId = 'todoist' | 'trello' | 'gcal' | 'gmail' | 'canvas';
+type ToolId = 'todoist' | 'trello' | 'gcal' | 'gmail' | 'outlook' | 'canvas';
 interface ToolStatus { available: boolean; connected: boolean; label: string | null; since: string | null }
 const TOOL_INFO: { id: ToolId; name: string; logo: typeof TodoistLogo; reads: string }[] = [
   { id: 'todoist', name: 'Todoist', logo: TodoistLogo, reads: "Today's and overdue tasks" },
   { id: 'trello', name: 'Trello', logo: TrelloLogo, reads: 'Cards due today, from every board' },
   { id: 'gcal', name: 'Google Calendar', logo: GoogleCalendarLogo, reads: "Today's events from your calendars" },
   { id: 'gmail', name: 'Gmail', logo: GmailLogo, reads: 'Last 24 hours of inbox: sender, subject, first line' },
+  { id: 'outlook', name: 'Outlook Calendar', logo: OutlookLogo, reads: "Today's events, from a personal or school account" },
   { id: 'canvas', name: 'Canvas', logo: CanvasLogo, reads: 'Assignments due in the next two weeks' },
 ];
 const connectHref = (id: ToolId) => (id === 'gcal' || id === 'gmail' ? `/api/google-connect?tool=${id}` : `/api/${id}-connect`);
@@ -1652,6 +1653,8 @@ const CONNECT_RESULT: Record<string, string> = {
   'connect_error=gcal': "Google Calendar wasn't connected. Try again, and leave the permission box ticked.",
   'connect_error=gmail': "Gmail wasn't connected. Try again, and leave the permission box ticked.",
   'connect_error=google': "Google wasn't connected. Try again.",
+  'connected=outlook': 'Outlook Calendar is connected. Your brief now includes your events.',
+  'connect_error=outlook': "Outlook wasn't connected. Try again. Some schools need their IT team to approve VEX first.",
 };
 
 function ConnectedTools({ notice, onChange }: { notice: string; onChange: () => void }) {

@@ -35,6 +35,17 @@ Branch: `accounts`. `main` is production: every push to `main` deploys https://i
    - Preview schedules start inactive (Vercel's default); keep it that way, because previews share the live database and have no OpenRouter key. Test it once on production with `npx vercel@latest schedules invoke morning`.
    - `api/history.js`: `GET` lists the last 30 saved days before today as summaries; `GET ?day=` returns one day's payload. Menu -> Past briefs shows the list and a read-only day (to-dos with that day's ticks, meetings, email summary and action items, school).
 
+## Final changes (2026-12-11, on `accounts`)
+
+- Security review fixes: `lib/safe-fetch.js` for pasted feed links (https, every redirect and DNS answer checked for private addresses, 8 s / 2 MB caps); hourly-or-faster repeating events skipped; daily model limit claimed atomically in `vex_usage`; for the standard question the model can't go off-topic or hide items; security headers in `vercel.json`; zod pinned. `/api/morning` checked: 404 from the internet.
+- Open from the review (not done): previews share the live database and secret; site-wide spending cap (set an OpenRouter credit limit); AAD on sealed tokens.
+- No school-specific defaults: School inbox card = mail to any school address; Trello projects = first board with an in-progress list (owners can pin `TRELLO_PROJECT_BOARD`); weather falls back to New York.
+- Guide lock (`mergeState` in `lib/store.js`): free during setup, locked when setup ends, then one change per 7 days (`profile.museChangedAt`, server-set only).
+- Theme switcher only in Settings.
+- `/privacy` and `/terms` (`src/Legal.tsx`, routed in `src/main.tsx`, rewrites in `vercel.json`), linked from sign-in and the profile. `VITE_SUPPORT_EMAIL` adds a contact line.
+- Delete account (`DELETE /api/account`): revokes Trello and Google access, then deletes the user row; everything else cascades.
+- Outlook Calendar: Microsoft identity platform, `common` endpoint (personal and work/school accounts), `Calendars.Read` + `offline_access`, `/api/outlook-connect`. Graph `calendarView` read in New York time. Microsoft rotates refresh tokens; the new one is saved after each brief (`refreshed` from `gather`, `connections.updateToken`). Needs `MS_CLIENT_ID` and `MS_CLIENT_SECRET`.
+
 ## Step 1: where it stands
 
 Done. Live on `main` since 2026-12-10, with real Google sign-in and Neon. Added after launch:

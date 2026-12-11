@@ -25,7 +25,7 @@ Branch: `accounts`. `main` is production: every push to `main` deploys https://i
 ## The five steps
 
 1. **Google sign-in and the database**: done and live since 2026-12-10 (details below).
-2. **One-click Todoist and Trello** through each service's OAuth: code done on `accounts`, needs the owner setup below (see "Step 2").
+2. **One-click Todoist and Trello** through each service's OAuth: done on `accounts`; Connect for both tested on the preview 2026-12-11. Not yet on `main` (see "Step 2").
 3. **Google Calendar and Gmail** through Google OAuth, in Google's testing mode:
    - Reading Gmail is a "restricted" scope, so up to 100 listed test users can use it until Google approves the app, which needs a paid security assessment.
    - Babson Outlook is probably blocked by school IT. Personal Outlook.com accounts would work.

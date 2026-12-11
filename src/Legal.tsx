@@ -49,7 +49,7 @@ function Privacy() {
           <li><b>Todoist</b>: tasks due today or overdue.</li>
           <li><b>Trello</b>: cards due today, and the cards in a list with "in progress" in its name.</li>
           <li><b>Canvas</b>: assignments in your calendar feed for the next two weeks.</li>
-          <li><b>Google Calendar</b> and <b>Outlook Calendar</b>: today's events.</li>
+          <li><b>Google Calendar</b>: today's events.</li>
           <li><b>Gmail</b>: the last 24 hours of your inbox: each email's sender, subject, labels and Gmail's short preview (about 200 characters). VEX doesn't read full email bodies or attachments.</li>
         </ul>
       </Section>
@@ -72,7 +72,7 @@ function Privacy() {
       <Section title="Your choices">
         <ul className="list-disc space-y-2 pl-5">
           <li><b>Disconnect a tool</b>: Profile, then Connected tools, then Disconnect. VEX deletes its access key and, for Trello and Google, cancels it with the service.</li>
-          <li><b>Remove VEX from your Google account</b> at any time at <A href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</A>, or from a personal Microsoft account at <A href="https://account.live.com/consent/Manage">account.live.com/consent/Manage</A>.</li>
+          <li><b>Remove VEX from your Google account</b> at any time at <A href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</A>.</li>
           <li><b>Delete your account</b>: Profile, then Your data, then Delete account. Everything above is deleted straight away. Copies may stay in the database provider's backups for a short time before they expire.</li>
         </ul>
       </Section>

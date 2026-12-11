@@ -3,9 +3,8 @@ import { PROVIDERS } from '../lib/connections.js';
 import { readBody } from '../lib/auth.js';
 import { todoist, trello, canvas } from '../lib/connect.js';
 import { google } from '../lib/google.js';
-import { microsoft } from '../lib/microsoft.js';
 
-const TOOLS = { todoist, trello, gcal: google, gmail: google, canvas, outlook: microsoft };
+const TOOLS = { todoist, trello, gcal: google, gmail: google, canvas };
 const GOOGLE = ['gcal', 'gmail'];
 
 // GET: each tool, whether it can be connected here and whether this person has.

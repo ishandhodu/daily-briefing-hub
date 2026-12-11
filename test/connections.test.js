@@ -160,7 +160,7 @@ test('connections: lists each tool without tokens, and disconnecting Trello revo
   assert.equal(revoked.length, 1);
   assert.match(revoked[0], /\/1\/tokens\/a{64}\?/);
   assert.deepEqual(await conns.tokens(userId), {});
-  res = await call(handler, { method: 'DELETE', url: '/api/connections?provider=dropbox' });
+  res = await call(handler, { method: 'DELETE', url: '/api/connections?provider=outlook' });
   assert.equal(res.statusCode, 400);
 });
 

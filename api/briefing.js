@@ -28,11 +28,6 @@ export function sourceEnv(env, user, tokens = {}) {
     out.TRELLO_TOKEN = tokens.trello;
   }
   if (tokens.canvas) out.CANVAS_ICS_URL = tokens.canvas;
-  if (tokens.outlook && env.MS_CLIENT_ID && env.MS_CLIENT_SECRET) {
-    out.MS_CLIENT_ID = env.MS_CLIENT_ID;
-    out.MS_CLIENT_SECRET = env.MS_CLIENT_SECRET;
-    out.OUTLOOK_REFRESH_TOKEN = tokens.outlook;
-  }
   if ((tokens.gcal || tokens.gmail) && env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
     out.GOOGLE_CLIENT_ID = env.GOOGLE_CLIENT_ID;
     out.GOOGLE_CLIENT_SECRET = env.GOOGLE_CLIENT_SECRET;
@@ -42,11 +37,11 @@ export function sourceEnv(env, user, tokens = {}) {
   return out;
 }
 
-const NO_CONNECTIONS = { tokens: async () => ({}), updateToken: async () => {} };
+const NO_CONNECTIONS = { tokens: async () => ({}) };
 
 // Builds (or reuses) one person's brief for the day and saves it. Shared by the page and the
 // morning job. Returns the payload the page shows.
-export async function buildBrief({ user, question, refresh = false, when, env, store, tokens, gather, ask, saveToken = async () => {} }) {
+export async function buildBrief({ user, question, refresh = false, when, env, store, tokens, gather, ask }) {
   const day = todayBounds(when).dateKey;
   const saved = await store.getBrief(user.id, day);
   // Opening VEX shows today's saved brief; only Refresh builds a new one. The exception is a brief
@@ -55,10 +50,7 @@ export async function buildBrief({ user, question, refresh = false, when, env, s
   const stale = builtWithoutTools && (isOwner(user.email, env.OWNER_EMAILS) || Object.keys(tokens).length > 0);
   if (saved && refresh !== true && !stale) return saved.payload;
 
-  const { items, emails = [], sources, school = { assignments: [] }, projects = null, refreshed = {} } = await gather(sourceEnv(env, user, tokens), when);
-  for (const [provider, token] of Object.entries(refreshed)) {
-    await saveToken(provider, token).catch((err) => console.error('briefing: token save failed:', err.message));
-  }
+  const { items, emails = [], sources, school = { assignments: [] }, projects = null } = await gather(sourceEnv(env, user, tokens), when);
   const hash = inputHash(question, items, emails);
   let modelCalls = saved?.modelCalls ?? 0;
   const finish = async (payload) => {
@@ -120,11 +112,9 @@ export function makeBriefingHandler({ gather, ask, env, now, getUser, getStore, 
       const question = typeof body.question === 'string' ? body.question.trim() : '';
       if (!question) return res.status(400).json({ error: 'Type a question or use the default.' });
       if (question.length > 500) return res.status(400).json({ error: 'Keep the question under 500 characters.' });
-      const connections = getConnections();
-      const tokens = await connections.tokens(user.id);
+      const tokens = await getConnections().tokens(user.id);
       const payload = await buildBrief({
         user, question, refresh: body.refresh === true, when: now(), env, store: getStore(), tokens, gather, ask,
-        saveToken: (provider, token) => connections.updateToken(user.id, provider, token),
       });
       return res.status(200).json(payload);
     } catch (err) {

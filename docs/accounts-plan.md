@@ -44,7 +44,7 @@ Branch: `accounts`. `main` is production: every push to `main` deploys https://i
 - Theme switcher only in Settings.
 - `/privacy` and `/terms` (`src/Legal.tsx`, routed in `src/main.tsx`, rewrites in `vercel.json`), linked from sign-in and the profile. `VITE_SUPPORT_EMAIL` adds a contact line.
 - Delete account (`DELETE /api/account`): revokes Trello and Google access, then deletes the user row; everything else cascades.
-- Outlook Calendar: Microsoft identity platform, `common` endpoint (personal and work/school accounts), `Calendars.Read` + `offline_access`, `/api/outlook-connect`. Graph `calendarView` read in New York time. Microsoft rotates refresh tokens; the new one is saved after each brief (`refreshed` from `gather`, `connections.updateToken`). Needs `MS_CLIENT_ID` and `MS_CLIENT_SECRET`.
+- Outlook Calendar through Microsoft sign-in was built and then dropped (2026-12-11): school accounts need IT approval, which blocked it. Removed from the code.
 
 ## Step 1: where it stands
 

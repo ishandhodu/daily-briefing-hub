@@ -39,8 +39,6 @@ Set these in `.env` locally and in Vercel for the deployed site.
 | `OWNER_EMAILS` | Comma-separated emails that get the tools below. Everyone else gets an empty brief for now. |
 | `TODOIST_CLIENT_ID` | developer.todoist.com/appconsole.html -> your app. Lets people connect their own Todoist. OAuth redirect URL: `<site>/api/todoist-connect` |
 | `TODOIST_CLIENT_SECRET` | Same Todoist app |
-| `MS_CLIENT_ID` | portal.azure.com -> Microsoft Entra ID -> App registrations -> New registration ("Accounts in any organizational directory and personal Microsoft accounts"). Web redirect URI: `<site>/api/outlook-connect`. API permissions: Microsoft Graph, delegated, `Calendars.Read` |
-| `MS_CLIENT_SECRET` | Same app -> Certificates & secrets -> New client secret (the Value) |
 | `VITE_SUPPORT_EMAIL` | Optional. A contact address shown on /privacy and /terms |
 | `BRIEF_DAILY_LIMIT` | Optional. Model calls per person per day (default 10) |
 | `OPENROUTER_API_KEY` | OpenRouter key (class key) |
@@ -54,7 +52,7 @@ Set these in `.env` locally and in Vercel for the deployed site.
 | `GMAIL_USER` | The Gmail address to read |
 | `GMAIL_APP_PASSWORD` | myaccount.google.com/apppasswords (needs 2-Step Verification) |
 
-Anyone can connect their own Todoist, Trello, Google Calendar, Gmail and Outlook Calendar from the profile page (read-only), and paste their own Canvas calendar feed link (Canvas: Calendar -> Calendar Feed). The link is checked when saved and stored sealed like a token, since anyone with it can see that person's assignments. Their tokens are stored encrypted in Postgres, with a key derived from `BETTER_AUTH_SECRET`; changing that secret means everyone reconnects. The other tool keys are the owner's: only people in `OWNER_EMAILS` get them. A connected Google Calendar or Gmail is used instead of the owner's calendar link or app password.
+Anyone can connect their own Todoist, Trello, Google Calendar and Gmail from the profile page (read-only), and paste their own Canvas calendar feed link (Canvas: Calendar -> Calendar Feed). The link is checked when saved and stored sealed like a token, since anyone with it can see that person's assignments. Their tokens are stored encrypted in Postgres, with a key derived from `BETTER_AUTH_SECRET`; changing that secret means everyone reconnects. The other tool keys are the owner's: only people in `OWNER_EMAILS` get them. A connected Google Calendar or Gmail is used instead of the owner's calendar link or app password.
 
 Google Calendar and Gmail use the sign-in Google client with two more read-only permissions (`calendar.readonly`, `gmail.readonly`). While the Google app is in testing mode, only the test users listed on its consent screen can connect them, and Google ends their access after 7 days; the Sources card then says to connect again. Gmail is read through the Gmail API: sender, subject, labels and Gmail's short snippet, never full bodies.
 
@@ -80,13 +78,13 @@ The front end lives in `src/App.tsx` and `src/index.css`. It has no component or
 - **To-do list**: today's Todoist and Trello items, overdue first. Tick them off as you go.
 - **Projects in progress**: every open card in the first list with "in progress" in its name, on any of your Trello boards, with due date, labels, checklist progress and the start of the description. Set `TRELLO_PROJECT_BOARD` or `TRELLO_PROJECT_LIST` to point it at a different board or list.
 - **School**: every Canvas assignment due in the next two weeks, from your Canvas calendar feed link (or the owner's `CANVAS_ICS_URL`).
-- **Today's rhythm**: meetings from your connected Google Calendar and Outlook Calendar (or the owner's `GCAL_PERSONAL_ICS_URL` and `OUTLOOK_ICS_URL`). Outlook works with personal and school or work Microsoft accounts; some schools require their IT admin to approve the app first.
+- **Today's rhythm**: meetings from your connected Google Calendar (or the owner's `GCAL_PERSONAL_ICS_URL` and `OUTLOOK_ICS_URL` links).
 - **Important emails**: two inbox cards, Gmail and School (mail sent to any `.edu`, `.ac.xx` or `.edu.xx` address, usually forwarded from a school account). Click one to see its mail in four cards: Action items, Job alerts, Finance, and Spam and irrelevant (folded). Action items are only emails whose wording asks you to do something. LinkedIn and JobRight always go to Job alerts. The model sorts Primary and Updates mail; Gmail's Promotions, Social and Forums tabs go straight to spam without being sent to the model. Outlook mail shows up when Babson mail is forwarded to the Gmail account: anything sent to a babson.edu address counts as Outlook.
 - **Your guide**: pick one of 12 pixel avatars (in `public/avatars/`). Each one reads the same day differently, for example Scarlet points at emails that need a reply and Grub at overdue work.
 - Bookmarked items show under **Saved for today**.
 - **Your guide** is free to pick during setup, then can be changed once a week (the server enforces it). **Design** (Focus, Editorial, Night) is in Settings.
 - **Privacy Policy** (`/privacy`) and **Terms** (`/terms`): public pages, linked from sign-in and the profile. Keep them in step with what the code collects.
 - **Past briefs** (menu): the last 30 days of saved briefs, with what you ticked off each day.
-- **Profile**: click your guide (bottom left) or **Profile** in the menu. Shows your Google name, email and photo, when you joined, **Connected tools** (connect or disconnect Todoist, Trello, Google Calendar, Gmail and Outlook Calendar, or add a Canvas feed link), and **Delete account**, new briefs used today, your preferences, and the devices you're signed in on, with **Sign out of other devices**.
+- **Profile**: click your guide (bottom left) or **Profile** in the menu. Shows your Google name, email and photo, when you joined, **Connected tools** (connect or disconnect Todoist, Trello, Google Calendar and Gmail, or add a Canvas feed link), and **Delete account**, new briefs used today, your preferences, and the devices you're signed in on, with **Sign out of other devices**.
 
 Theme, name, guide, ticks and saved items are saved to your account, so they follow you between devices. Ticks and saves are kept for 60 days. The day's brief is saved too, including its email summary and the sender and subject of each listed email; email bodies are never stored. Briefs are kept for 60 days; the morning job deletes older ones. The first time you sign in, settings already in this browser from before accounts are copied to your account and then removed from the browser.

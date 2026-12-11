@@ -1731,6 +1731,153 @@ function ConnectedTools({ notice, onChange }: { notice: string; onChange: () => 
   );
 }
 
+interface PastDay { day: string; status: Brief['status']; note: string; tasks: number; events: number; assignments: number; emails: number }
+// "2026-12-05" -> "Saturday, December 5". Built from parts so it is the same day in any time zone.
+const pastDate = (day: string) => {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+};
+// Ticks are stored under "2026-12-5" (no leading zeros).
+const tickKey = (day: string) => day.split('-').map(Number).join('-');
+
+function PastBrief({ day, doneKeys, onBack }: { day: string; doneKeys: string[]; onBack: () => void }) {
+  const [brief, setBrief] = useState<Brief | 'error' | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/history?day=${day}`)
+      .then((r) => { if (!r.ok) throw new Error(); return r.json() as Promise<{ brief: Brief }>; })
+      .then((b) => { if (!cancelled) setBrief(b.brief); })
+      .catch(() => { if (!cancelled) setBrief('error'); });
+    return () => { cancelled = true; };
+  }, [day]);
+  const entries = brief && brief !== 'error' ? brief.entries ?? [] : [];
+  const tasks = entries.filter((e) => e.kind === 'task');
+  const events = entries.filter((e) => e.kind === 'event');
+  const action = brief && brief !== 'error' ? brief.email?.sections.find((s) => s.key === 'action')?.emails ?? [] : [];
+  const assignments = brief && brief !== 'error' ? brief.school?.assignments ?? [] : [];
+  return (
+    <>
+      <button type="button" onClick={onBack}
+        className="themed -ml-2 inline-flex items-center gap-2 rounded-control px-2 py-1.5 font-ui text-sm font-semibold text-muted hover:bg-surface-2 hover:text-ink">
+        <Icon name="back" className="size-4" />All past briefs
+      </button>
+      <h1 id="history-title" className="head mt-6 text-[clamp(32px,5vw,44px)] leading-tight text-ink">{pastDate(day)}</h1>
+      {brief === null && <div className="mt-8 space-y-4"><div className="skeleton h-6 w-2/3" /><div className="skeleton h-32 w-full" /></div>}
+      {brief === 'error' && <p className="mt-6 text-muted">Couldn't load this brief.</p>}
+      {brief && brief !== 'error' && (
+        <div className="mt-6 space-y-8">
+          {brief.note ? <p className="max-w-[60ch] font-serif text-[21px] leading-snug text-ink">{brief.note}</p>
+            : brief.message ? <p className="max-w-[60ch] text-[17px] text-muted">{brief.message}</p> : null}
+          <div className="grid gap-6 md:grid-cols-2">
+            <Card className="p-6">
+              <SectionHead title="To-do list" aside={tasks.length ? `${tasks.filter((t) => doneKeys.includes(entryKey(t))).length} of ${tasks.length} done` : undefined} />
+              {tasks.length ? (
+                <ul className="space-y-2.5">
+                  {tasks.map((t) => {
+                    const isDone = doneKeys.includes(entryKey(t));
+                    return (
+                      <li key={entryKey(t)} className="flex items-start gap-2.5">
+                        <Icon name="check" className={cx('mt-1 size-4 shrink-0', isDone ? 'text-good' : 'text-line')} strokeWidth={2.4} />
+                        <span className={cx('text-[15px]', isDone ? 'text-muted line-through' : 'text-ink')}>{t.title}</span>
+                        <span className="sr-only">{isDone ? 'done' : 'not done'}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : <p className="text-muted">No tasks that day.</p>}
+            </Card>
+            <Card className="p-6">
+              <SectionHead title="Meetings" />
+              {events.length ? (
+                <ul className="space-y-2.5">
+                  {events.map((e) => (
+                    <li key={entryKey(e)} className="flex gap-3 text-[15px]">
+                      <span className="w-32 shrink-0 font-ui text-sm font-semibold text-muted">{e.time ?? 'All day'}</span>
+                      <span className="min-w-0 text-ink">{e.title}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="text-muted">No meetings that day.</p>}
+            </Card>
+            <Card className="p-6">
+              <SectionHead title="Email" />
+              {brief.email?.summary ? <p className="text-[15px] text-ink">{brief.email.summary}</p> : <p className="text-muted">No email summary that day.</p>}
+              {action.length > 0 && (
+                <ul className="mt-4 space-y-2 border-t border-line pt-3">
+                  {action.map((m, i) => (
+                    <li key={i} className="text-sm"><span className="font-ui font-semibold text-ink">{m.from}</span><span className="text-muted">: {m.subject}</span></li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+            <Card className="p-6">
+              <SectionHead title="School" />
+              {assignments.length ? (
+                <ul className="space-y-2">
+                  {assignments.slice(0, 6).map((a, i) => (
+                    <li key={i} className="flex justify-between gap-3 text-[15px]"><span className="min-w-0 text-ink">{a.title}</span><span className="shrink-0 font-ui text-sm text-muted">{a.dueLabel}</span></li>
+                  ))}
+                  {assignments.length > 6 && <li className="font-ui text-sm text-muted">and {plural(assignments.length - 6, 'more')}</li>}
+                </ul>
+              ) : <p className="text-muted">Nothing due on Canvas then.</p>}
+            </Card>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function HistoryPage({ doneMap, onBack }: { doneMap: Record<string, string[]>; onBack: () => void }) {
+  const [days, setDays] = useState<PastDay[] | 'error' | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  useEffect(() => {
+    fetch('/api/history')
+      .then((r) => { if (!r.ok) throw new Error(); return r.json() as Promise<{ days: PastDay[] }>; })
+      .then((b) => setDays(b.days))
+      .catch(() => setDays('error'));
+  }, []);
+  const show = (day: string | null) => { setOpen(day); window.scrollTo(0, 0); };
+  return (
+    <main id="top" className="mx-auto max-w-[1040px] px-5 pb-16 pt-8 sm:px-8 sm:pt-12" aria-labelledby="history-title">
+      {open ? <PastBrief day={open} doneKeys={doneMap[tickKey(open)] ?? []} onBack={() => show(null)} /> : (
+        <>
+          <button type="button" onClick={onBack}
+            className="themed -ml-2 inline-flex items-center gap-2 rounded-control px-2 py-1.5 font-ui text-sm font-semibold text-muted hover:bg-surface-2 hover:text-ink">
+            <Icon name="back" className="size-4" />Today's brief
+          </button>
+          <h1 id="history-title" className="head mt-6 text-[clamp(32px,5vw,44px)] leading-tight text-ink">Past briefs</h1>
+          <p className="mt-2 text-muted">The last 30 days. Briefs are kept for 60 days.</p>
+          {days === null && <div className="mt-8 space-y-3"><div className="skeleton h-20 w-full" /><div className="skeleton h-20 w-full" /></div>}
+          {days === 'error' && <p className="mt-8 text-muted">Couldn't load your past briefs.</p>}
+          {Array.isArray(days) && days.length === 0 && <p className="mt-8 text-muted">No past briefs yet. Come back tomorrow.</p>}
+          {Array.isArray(days) && days.length > 0 && (
+            <ul className="mt-8 space-y-3">
+              {days.map((d) => {
+                const ticked = (doneMap[tickKey(d.day)] ?? []).length;
+                const bits = [d.tasks && plural(d.tasks, 'task'), d.events && plural(d.events, 'meeting'), d.emails && plural(d.emails, 'email'), d.assignments && plural(d.assignments, 'assignment')].filter(Boolean);
+                return (
+                  <li key={d.day}>
+                    <button type="button" onClick={() => show(d.day)}
+                      className="themed flex w-full items-center gap-4 rounded-card border border-line bg-surface p-5 text-left shadow-card hover:bg-surface-2">
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-ui text-[15px] font-bold text-ink">{pastDate(d.day)}</span>
+                        <span className="mt-1 block truncate text-sm text-muted">{d.note || (bits.length ? bits.join(' · ') : 'Nothing was due')}</span>
+                        {d.note && bits.length > 0 && <span className="mt-1 block font-ui text-xs font-semibold text-muted">{bits.join(' · ')}{ticked ? ` · ${ticked} ticked off` : ''}</span>}
+                      </span>
+                      <Icon name="back" className="size-4 shrink-0 rotate-180 text-muted" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
+      )}
+    </main>
+  );
+}
+
 function ProfilePage({ account, profile, theme, now, connectNotice, onBack, onEdit, onSignOut, onToolsChange }: {
   account: Account; profile: Profile; theme: Theme; now: Date; connectNotice: string;
   onBack: () => void; onEdit: () => void; onSignOut: () => void; onToolsChange: () => void;
@@ -1957,7 +2104,7 @@ export default function App() {
   const started = stage !== 'onboarding';
   const [nav, setNav] = useState<NavId>('brief');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [view, setView] = useState<'brief' | 'profile'>('brief');
+  const [view, setView] = useState<'brief' | 'profile' | 'history'>('brief');
   // After connecting a tool: a message for the profile page, and a fresh brief.
   const [connectNotice, setConnectNotice] = useState('');
   const refreshNext = useRef(false);
@@ -2144,8 +2291,8 @@ export default function App() {
       if (target === 'top') window.scrollTo({ top: 0, behavior: 'smooth' });
       else if (target) document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
-    // Coming from the profile page, the brief has to be on screen before it can scroll.
-    if (view === 'profile') { setView('brief'); window.setTimeout(scroll, 0); } else scroll();
+    // Coming from another page, the brief has to be on screen before it can scroll.
+    if (view !== 'brief') { setView('brief'); window.setTimeout(scroll, 0); } else scroll();
   };
   const openProfile = () => { setConnectNotice(''); setView('profile'); window.scrollTo(0, 0); };
   const closeProfile = () => { setView('brief'); setConnectNotice(''); window.scrollTo(0, 0); };
@@ -2188,6 +2335,7 @@ export default function App() {
   const menu = [
     { label: 'Refresh brief', icon: 'refresh' as IconName, onSelect: () => { setView('brief'); load(true); } },
     { label: 'Profile', icon: 'user' as IconName, onSelect: openProfile },
+    { label: 'Past briefs', icon: 'calendar' as IconName, onSelect: () => { setView('history'); window.scrollTo(0, 0); } },
     { label: 'Settings', icon: 'settings' as IconName, onSelect: () => setSettingsOpen(true) },
     { label: 'Replay the intro', icon: 'play' as IconName, onSelect: () => { window.speechSynthesis?.cancel(); setStage('onboarding'); } },
     { label: 'Sign out', icon: 'logout' as IconName, onSelect: () => signOut() },
@@ -2202,6 +2350,8 @@ export default function App() {
         <ProfilePage account={account} profile={profile} theme={theme} now={now} connectNotice={connectNotice}
           onBack={closeProfile} onEdit={() => setSettingsOpen(true)} onSignOut={() => signOut()}
           onToolsChange={() => load(true)} />
+      ) : view === 'history' ? (
+        <HistoryPage doneMap={doneMap} onBack={() => { setView('brief'); window.scrollTo(0, 0); }} />
       ) : (
 
       <main id="top" className="mx-auto grid max-w-[1240px] gap-x-12 gap-y-10 px-5 pb-16 pt-10 sm:px-8 sm:pt-14 lg:grid-cols-[minmax(0,1fr)_340px]">

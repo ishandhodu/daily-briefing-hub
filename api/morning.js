@@ -3,10 +3,11 @@
 // (vercel.json "schedules.morning"), never from the web: the function has no public route.
 import { handleSchedule } from '@vercel/schedules';
 import { accounts, isOwner } from '../lib/accounts.js';
-import { makeStore } from '../lib/store.js';
+import { makeStore, KEEP_DAYS } from '../lib/store.js';
 import { gatherToday } from '../lib/gather.js';
 import { askModel } from '../lib/model.js';
 import { buildBrief } from './briefing.js';
+import { todayBounds } from '../lib/today.js';
 
 export const config = { maxDuration: 300 };
 
@@ -62,5 +63,7 @@ export const POST = handleSchedule(async (metadata) => {
     gather: gatherToday,
     ask: askModel,
   });
-  console.log(`morning: built ${result.built}, skipped ${result.skipped}, failed ${result.failed}`);
+  // Past briefs are kept as long as ticks and saves: KEEP_DAYS.
+  const pruned = await makeStore(pool).pruneBriefs(todayBounds(new Date(when - KEEP_DAYS * 864e5)).dateKey).catch(() => 0);
+  console.log(`morning: built ${result.built}, skipped ${result.skipped}, failed ${result.failed}, removed ${pruned} old`);
 });

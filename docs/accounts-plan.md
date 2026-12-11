@@ -30,7 +30,10 @@ Branch: `accounts`. `main` is production: every push to `main` deploys https://i
    - Reading Gmail is a "restricted" scope, so up to 100 listed test users can use it until Google approves the app, which needs a paid security assessment.
    - Babson Outlook is probably blocked by school IT. Personal Outlook.com accounts would work.
 4. **Canvas:** students can't create API keys, so people paste their Canvas calendar feed link (Calendar → Calendar Feed), with instructions. Done on `accounts`: Connected tools -> Canvas -> Add link. `POST /api/connections {provider:'canvas', link}` checks it (https, a public host, a `/feeds/calendars/*.ics` path, fetches and must be a calendar), then saves it sealed as provider `canvas`, labelled with the host. It replaces `CANVAS_ICS_URL` in that person's brief.
-5. **The morning job and a history view** of past days' briefs.
+5. **The morning job and a history view** of past days' briefs. Done on `accounts`:
+   - `api/morning.js`: Vercel Schedules, static schedule `morning` in `vercel.json`, `45 5 * * *` America/New_York, private function target (`schedule/v1beta` trigger, no route, no CRON_SECRET). Picks people with a session active in the last 14 days who are owners or have a connection, builds with the default question through `buildBrief` (moved out of `api/briefing.js`, shared with the page), 3 at a time. Skips a run delivered more than 3 hours late. Logs counts only. Deletes briefs older than 60 days (`pruneBriefs`).
+   - Preview schedules start inactive (Vercel's default); keep it that way, because previews share the live database and have no OpenRouter key. Test it once on production with `npx vercel@latest schedules invoke morning`.
+   - `api/history.js`: `GET` lists the last 30 saved days before today as summaries; `GET ?day=` returns one day's payload. Menu -> Past briefs shows the list and a read-only day (to-dos with that day's ticks, meetings, email summary and action items, school).
 
 ## Step 1: where it stands
 

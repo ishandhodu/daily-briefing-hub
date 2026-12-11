@@ -580,6 +580,9 @@ function SignIn({ notice }: { notice: string }) {
           <p className="mt-4 flex items-center gap-2 font-ui text-xs text-muted">
             <PixelSprite art="heart" scale={2} className="text-accent" />Tap VEX to say hi.
           </p>
+          <p className="mt-6 font-ui text-xs text-muted">
+            By continuing you agree to the <a href="/terms" className="underline underline-offset-2 hover:text-ink">Terms</a> and <a href="/privacy" className="underline underline-offset-2 hover:text-ink">Privacy Policy</a>.
+          </p>
         </div>
       </Card>
     </main>
@@ -1916,6 +1919,20 @@ function ProfilePage({ account, profile, theme, now, connectNotice, onBack, onEd
   const [info, setInfo] = useState<{ tools: boolean; briefs: number; limit: number } | null>(null);
   const [devices, setDevices] = useState<{ list: Device[]; current: string | null } | 'error' | null>(null);
   const [revoking, setRevoking] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle');
+  const [deleting, setDeleting] = useState<'idle' | 'confirm' | 'busy' | 'failed'>('idle');
+  const deleteAccount = async () => {
+    setDeleting('busy');
+    try {
+      const res = await fetch('/api/account', { method: 'DELETE' });
+      if (!res.ok) throw new Error();
+      // Clear this browser's copy and its sign-in cookie, then start over at the sign-in page.
+      for (const k of Object.keys(localStorage)) if (k.startsWith('muse')) localStorage.removeItem(k);
+      await fetch('/api/auth/sign-out', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+      window.location.replace('/');
+    } catch {
+      setDeleting('failed');
+    }
+  };
   const muse = MUSES.find((m) => m.id === profile.muse) ?? MUSES[0];
   const themeLabel = THEMES.find((t) => t.id === theme)?.label ?? theme;
 
@@ -2058,12 +2075,38 @@ function ProfilePage({ account, profile, theme, now, connectNotice, onBack, onEd
             <SectionHead title="Your data" />
             <ul className="space-y-2 font-ui text-sm text-muted">
               <li>Your settings, ticks and saved items follow you between devices. Ticks and saves are kept for 60 days.</li>
-              <li>Each day's brief is saved, including email senders and subjects. Email bodies are never stored.</li>
+              <li>Each day's brief is saved, including email senders and subjects. Email bodies are never stored. Briefs are kept for 60 days.</li>
+              <li>Read the <a href="/privacy" className="font-semibold text-accent underline underline-offset-2">Privacy Policy</a> and <a href="/terms" className="font-semibold text-accent underline underline-offset-2">Terms</a>.</li>
             </ul>
-            <button type="button" onClick={onSignOut}
-              className="themed mt-5 inline-flex items-center gap-2 rounded-control border border-line px-4 py-2 font-ui text-sm font-semibold text-ink hover:bg-surface-2">
-              <Icon name="logout" className="size-4" />Sign out
-            </button>
+            <div className="mt-5 flex flex-wrap gap-2">
+              <button type="button" onClick={onSignOut}
+                className="themed inline-flex items-center gap-2 rounded-control border border-line px-4 py-2 font-ui text-sm font-semibold text-ink hover:bg-surface-2">
+                <Icon name="logout" className="size-4" />Sign out
+              </button>
+              {deleting === 'idle' && (
+                <button type="button" onClick={() => setDeleting('confirm')}
+                  className="themed inline-flex items-center gap-2 rounded-control px-4 py-2 font-ui text-sm font-semibold text-warn hover:bg-surface-2">
+                  Delete account
+                </button>
+              )}
+            </div>
+            {deleting !== 'idle' && (
+              <div role="alertdialog" aria-labelledby="delete-title" className="mt-4 rounded-control border border-warn/40 bg-surface-2 p-4">
+                <p id="delete-title" className="font-ui text-sm font-bold text-ink">Delete your VEX account?</p>
+                <p className="mt-1 font-ui text-sm text-muted">This deletes your settings, saved briefs and connected tools, and cancels VEX's access to them. It can't be undone.</p>
+                {deleting === 'failed' && <p className="mt-2 font-ui text-sm font-semibold text-warn" role="alert">Couldn't delete your account. Try again.</p>}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" onClick={deleteAccount} disabled={deleting === 'busy'}
+                    className="themed rounded-control bg-warn px-4 py-2 font-ui text-sm font-semibold text-bg hover:opacity-90 disabled:opacity-60">
+                    {deleting === 'busy' ? 'Deleting…' : 'Delete everything'}
+                  </button>
+                  <button type="button" onClick={() => setDeleting('idle')} disabled={deleting === 'busy'}
+                    className="themed rounded-control border border-line px-4 py-2 font-ui text-sm font-semibold text-ink hover:bg-surface-2">
+                    Keep my account
+                  </button>
+                </div>
+              </div>
+            )}
           </Card>
         </div>
       </div>

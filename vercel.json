@@ -7,6 +7,14 @@
     {
       "source": "/api/auth/:path*",
       "destination": "/api/auth?__path=:path*"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/terms",
+      "destination": "/index.html"
     }
   ],
   "headers": [

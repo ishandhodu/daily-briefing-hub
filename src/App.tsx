@@ -128,7 +128,6 @@ type Profile = { name: string; muse: MuseId };
 interface ServerState {
   theme?: Theme;
   layout?: 'sections' | 'timeline' | 'focus';
-  layoutChangedAt?: string;
   profile?: Partial<Profile> & { museChangedAt?: string };
   onboarded?: boolean;
   done?: Record<string, string[]>;
@@ -1118,6 +1117,44 @@ const LAYOUTS: { id: Layout; label: string; blurb: string }[] = [
   { id: 'timeline', label: 'By time of day', blurb: 'Morning, afternoon and evening, with meetings, tasks and deadlines in order.' },
   { id: 'focus', label: 'Top three', blurb: 'The three things to do first, with everything else folded away.' },
 ];
+// A small drawing of each layout, for the picker in Settings.
+function LayoutPreview({ id }: { id: Layout }) {
+  const bar = (w: string, tone = 'bg-line') => <span className={cx('block h-1.5 rounded-full', tone)} style={{ width: w }} />;
+  const head = (w: string) => <span className="block h-2 rounded-full bg-ink/70" style={{ width: w }} />;
+  return (
+    <span aria-hidden="true" className="themed block h-[92px] overflow-hidden rounded-[8px] border border-line bg-bg p-2">
+      {id === 'sections' && (
+        <span className="flex flex-col gap-1.5">
+          {['45%', '60%', '35%', '55%'].map((w, i) => (
+            <span key={i} className="flex flex-col gap-1">{head(w)}{bar('85%')}{i < 2 && bar('65%')}</span>
+          ))}
+        </span>
+      )}
+      {id === 'timeline' && (
+        <span className="flex flex-col gap-2">
+          {['Morning', 'Afternoon', 'Evening'].map((g) => (
+            <span key={g} className="grid grid-cols-[30%_1fr] gap-1.5">
+              <span className="block h-2 rounded-full bg-accent" />
+              <span className="flex flex-col gap-1">{bar('90%')}{bar('70%')}</span>
+            </span>
+          ))}
+        </span>
+      )}
+      {id === 'focus' && (
+        <span className="flex flex-col gap-1.5">
+          {[1, 2, 3].map((n) => (
+            <span key={n} className="flex items-center gap-1.5 rounded-[4px] border border-line bg-surface p-1">
+              <span className="grid size-3 shrink-0 place-items-center rounded-full bg-accent text-[7px] font-bold leading-none text-on-accent">{n}</span>
+              {bar('70%', 'bg-ink/40')}
+            </span>
+          ))}
+          <span className="flex flex-col gap-1 pt-0.5">{bar('80%')}{bar('80%')}</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
 const GROUP_LABEL: Record<Group, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', anytime: 'Any time today' };
 
 interface LayoutProps {
@@ -1440,8 +1477,8 @@ function museGuidance(id: MuseId, c: DayContext): { lead: string; body: string }
 // enforces it too: lib/store.js mergeState).
 const GUIDE_LOCK_DAYS = 7;
 interface GuideLock { firstTime: boolean; locked: boolean; until: Date | null }
-function GuideNote({ lock, className = '', what = 'guide' }: { lock: GuideLock; className?: string; what?: 'guide' | 'layout' }) {
-  const thing = what === 'guide' ? 'your guide' : 'the layout';
+function GuideNote({ lock, className = '' }: { lock: GuideLock; className?: string }) {
+  const thing = 'your guide';
   const text = lock.firstTime
     ? `Pick freely now. Once you start, you can change ${thing} once a week.`
     : lock.locked && lock.until
@@ -2315,8 +2352,8 @@ function ProfilePage({ account, profile, theme, now, connectNotice, onBack, onEd
    Settings dialog
    ============================================================ */
 
-function Settings({ open, onClose, name, setName, museId, setMuse, theme, setTheme, lock, layout, setLayout, layoutLock }: {
-  lock: GuideLock; layout: Layout; setLayout: (l: Layout) => void; layoutLock: GuideLock;
+function Settings({ open, onClose, name, setName, museId, setMuse, theme, setTheme, lock, layout, setLayout }: {
+  lock: GuideLock; layout: Layout; setLayout: (l: Layout) => void;
   open: boolean; onClose: () => void; name: string; setName: (n: string) => void;
   museId: MuseId; setMuse: (m: MuseId) => void; theme: Theme; setTheme: (t: Theme) => void;
 }) {
@@ -2345,15 +2382,15 @@ function Settings({ open, onClose, name, setName, museId, setMuse, theme, setThe
         <div role="radiogroup" aria-label="Brief layout" className="mt-1.5 grid gap-2 sm:grid-cols-3">
           {LAYOUTS.map((l) => (
             <button key={l.id} type="button" role="radio" aria-checked={l.id === layout} onClick={() => setLayout(l.id)}
-              disabled={layoutLock.locked && l.id !== layout}
-              className={cx('themed rounded-control border p-3 text-left disabled:cursor-not-allowed disabled:opacity-40',
-                l.id === layout ? 'border-accent bg-accent-soft' : 'border-line enabled:hover:bg-surface-2')}>
-              <span className="block font-ui text-[13px] font-bold text-ink">{l.label}</span>
-              <span className="mt-1 block font-ui text-[11px] leading-snug text-muted">{l.blurb}</span>
+              className={cx('themed rounded-control border p-2.5 text-left',
+                l.id === layout ? 'border-accent bg-accent-soft' : 'border-line hover:bg-surface-2')}>
+              <LayoutPreview id={l.id} />
+              <span className="mt-2 block font-ui text-[13px] font-bold text-ink">{l.label}</span>
+              <span className="mt-0.5 block font-ui text-[11px] leading-snug text-muted">{l.blurb}</span>
             </button>
           ))}
         </div>
-        <GuideNote lock={layoutLock} what="layout" className="mt-2" />
+        <p className="mt-2 font-ui text-xs text-muted">Pick one to see it on your brief behind this window. Change it any time.</p>
         <p className="mt-5 font-ui text-xs font-bold text-muted">Guide</p>
         <div role="radiogroup" aria-label="Guide" className="mt-1.5 grid grid-cols-4 gap-2 sm:grid-cols-6">
           {MUSES.map((m) => (
@@ -2386,7 +2423,6 @@ export default function App() {
   const [onboarded, setOnboarded] = useState(false);
   const [guideChangedAt, setGuideChangedAt] = useState<string | null>(null);
   const [layout, setLayoutState] = useState<Layout>('sections');
-  const [layoutChangedAt, setLayoutChangedAt] = useState<string | null>(null);
   // undefined while checking, null when signed out.
   const [account, setAccount] = useState<Account | null | undefined>(undefined);
   const [notice, setNotice] = useState('');
@@ -2491,7 +2527,6 @@ export default function App() {
         setOnboarded(Boolean(state.onboarded));
         setGuideChangedAt(state.profile?.museChangedAt ?? null);
         setLayoutState(state.layout ?? 'sections');
-        setLayoutChangedAt(state.layoutChangedAt ?? null);
         setDoneMap(state.done ?? {});
         setSavedMap(state.saved ?? {});
         setStage(state.onboarded ? 'ready' : 'onboarding');
@@ -2620,12 +2655,9 @@ export default function App() {
   };
   const guideUntil = onboarded && guideChangedAt ? new Date(Date.parse(guideChangedAt) + GUIDE_LOCK_DAYS * 864e5) : null;
   const guideLock: GuideLock = { firstTime: !onboarded, locked: Boolean(guideUntil && now < guideUntil), until: guideUntil };
-  const layoutUntil = layoutChangedAt ? new Date(Date.parse(layoutChangedAt) + GUIDE_LOCK_DAYS * 864e5) : null;
-  const layoutLock: GuideLock = { firstTime: !onboarded, locked: Boolean(onboarded && layoutUntil && now < layoutUntil), until: layoutUntil };
   const chooseLayout = (l: Layout) => {
-    if (l === layout || layoutLock.locked) return;
+    if (l === layout) return;
     setLayoutState(l);
-    if (onboarded) setLayoutChangedAt(new Date().toISOString());
     save({ layout: l });
   };
   const chooseGuide = (m: MuseId) => {
@@ -2761,7 +2793,7 @@ export default function App() {
       <Settings open={settingsOpen} onClose={() => setSettingsOpen(false)}
         name={profile.name} setName={(n) => setProfile((p) => ({ ...p, name: n }))}
         museId={profile.muse} setMuse={chooseGuide} lock={guideLock}
-        layout={layout} setLayout={chooseLayout} layoutLock={layoutLock}
+        layout={layout} setLayout={chooseLayout}
         theme={theme} setTheme={setTheme} />
     </div>
   );

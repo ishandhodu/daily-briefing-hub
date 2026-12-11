@@ -205,7 +205,7 @@ const partOfDay = (h: number) => (h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'e
 const entryKey = (e: Entry) => `${e.title}|${e.sources.join(',')}`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const SOURCE_NAMES: Record<string, string> = {
-  'Google (personal)': 'Gmail calendar',
+  'Google (personal)': 'Google Calendar',
   Outlook: 'Babson calendar',
 };
 const sourceName = (s: string) => SOURCE_NAMES[s] ?? s;
@@ -1598,17 +1598,25 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-type ToolId = 'todoist' | 'trello';
+type ToolId = 'todoist' | 'trello' | 'gcal' | 'gmail';
 interface ToolStatus { available: boolean; connected: boolean; label: string | null; since: string | null }
 const TOOL_INFO: { id: ToolId; name: string; logo: typeof TodoistLogo; reads: string }[] = [
   { id: 'todoist', name: 'Todoist', logo: TodoistLogo, reads: "Today's and overdue tasks" },
   { id: 'trello', name: 'Trello', logo: TrelloLogo, reads: 'Cards due today, from every board' },
+  { id: 'gcal', name: 'Google Calendar', logo: GoogleCalendarLogo, reads: "Today's events from your calendars" },
+  { id: 'gmail', name: 'Gmail', logo: GmailLogo, reads: 'Last 24 hours of inbox: sender, subject, first line' },
 ];
+const connectHref = (id: ToolId) => (id === 'gcal' || id === 'gmail' ? `/api/google-connect?tool=${id}` : `/api/${id}-connect`);
 const CONNECT_RESULT: Record<string, string> = {
   'connected=todoist': 'Todoist is connected. Your brief now includes your tasks.',
   'connected=trello': 'Trello is connected. Your brief now includes your cards.',
   'connect_error=todoist': "Todoist wasn't connected. Try again.",
   'connect_error=trello': "Trello wasn't connected. Try again.",
+  'connected=gcal': 'Google Calendar is connected. Your brief now includes your events.',
+  'connected=gmail': 'Gmail is connected. Your brief now includes your inbox.',
+  'connect_error=gcal': "Google Calendar wasn't connected. Try again, and leave the permission box ticked.",
+  'connect_error=gmail': "Gmail wasn't connected. Try again, and leave the permission box ticked.",
+  'connect_error=google': "Google wasn't connected. Try again.",
 };
 
 function ConnectedTools({ notice, onChange }: { notice: string; onChange: () => void }) {
@@ -1659,7 +1667,7 @@ function ConnectedTools({ notice, onChange }: { notice: string; onChange: () => 
                       {busy === id ? 'Disconnecting…' : 'Disconnect'}
                     </button>
                   ) : t.available ? (
-                    <a href={`/api/${id}-connect`}
+                    <a href={connectHref(id)}
                       className="themed shrink-0 rounded-control bg-accent px-3 py-1.5 font-ui text-[13px] font-semibold text-on-accent hover:opacity-90">
                       Connect
                     </a>
@@ -1669,7 +1677,7 @@ function ConnectedTools({ notice, onChange }: { notice: string; onChange: () => 
             })}
           </ul>
           <p className="mt-3 font-ui text-xs text-muted">
-            VEX only reads; it never changes your tasks or cards.{data.owner ? " As the owner, the site's tools are on for you too." : ''}
+            VEX only reads. It never changes, sends or deletes anything.{data.owner ? " As the owner, the site's tools are on for you too." : ''}
           </p>
         </>
       )}
@@ -1957,7 +1965,7 @@ export default function App() {
       const qs = params.toString();
       window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
     }
-    // Back from Todoist or Trello: ?connected=, ?connect_error=, or Trello's ?connect=trello&state=...#token=...
+    // Back from connecting a tool: ?connected=, ?connect_error=, or Trello's ?connect=trello&state=...#token=...
     let result = ['connected', 'connect_error'].map((k) => (params.get(k) ? `${k}=${params.get(k)}` : '')).find(Boolean) ?? '';
     const trelloState = params.get('connect') === 'trello' ? params.get('state') : null;
     const trelloToken = new URLSearchParams(window.location.hash.slice(1)).get('token');

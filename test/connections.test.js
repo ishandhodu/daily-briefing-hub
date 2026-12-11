@@ -160,7 +160,7 @@ test('connections: lists each tool without tokens, and disconnecting Trello revo
   assert.equal(revoked.length, 1);
   assert.match(revoked[0], /\/1\/tokens\/a{64}\?/);
   assert.deepEqual(await conns.tokens(userId), {});
-  res = await call(handler, { method: 'DELETE', url: '/api/connections?provider=gmail' });
+  res = await call(handler, { method: 'DELETE', url: '/api/connections?provider=outlook' });
   assert.equal(res.statusCode, 400);
 });
 
@@ -177,4 +177,13 @@ test('sourceEnv: a person gets their own tokens; only owners also get the site t
   const owner = sourceEnv(env, { email: 'owner@x.org' }, { todoist: 'mine' });
   assert.equal(owner.TODOIST_TOKEN, 'mine');
   assert.equal(owner.GMAIL_APP_PASSWORD, 'pw');
+});
+
+test('sourceEnv: connected Google Calendar and Gmail come with the Google client to refresh them', () => {
+  const env = { OPENROUTER_API_KEY: 'k', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsec', GCAL_PERSONAL_ICS_URL: 'https://x/a.ics' };
+  assert.deepEqual(sourceEnv(env, { email: 'p@x.org' }, { gcal: 'r1', gmail: 'r2' }),
+    { OPENROUTER_API_KEY: 'k', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsec', GCAL_REFRESH_TOKEN: 'r1', GMAIL_REFRESH_TOKEN: 'r2' });
+  assert.deepEqual(sourceEnv(env, { email: 'p@x.org' }, { gmail: 'r2' }),
+    { OPENROUTER_API_KEY: 'k', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsec', GMAIL_REFRESH_TOKEN: 'r2' });
+  assert.deepEqual(sourceEnv(env, { email: 'p@x.org' }), { OPENROUTER_API_KEY: 'k' });
 });

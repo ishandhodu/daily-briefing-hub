@@ -1,11 +1,14 @@
 import { accounts, currentUser, isOwner } from '../lib/accounts.js';
 import { PROVIDERS } from '../lib/connections.js';
 import { todoist, trello } from '../lib/connect.js';
+import { google } from '../lib/google.js';
 
-const TOOLS = { todoist, trello };
+const TOOLS = { todoist, trello, gcal: google, gmail: google };
+const GOOGLE = ['gcal', 'gmail'];
 
 // GET: each tool, whether it can be connected here and whether this person has.
-// DELETE ?provider=todoist|trello: disconnect (and, for Trello, revoke the token).
+// DELETE ?provider=...: disconnect, and revoke the token with the service. Google's revoke ends every
+// permission VEX has, so a Google token is only revoked when the other Google tool isn't connected.
 export function makeConnectionsHandler({ getUser, getConnections, env = process.env, fetchImpl = fetch }) {
   return async function handler(req, res) {
     try {
@@ -25,6 +28,10 @@ export function makeConnectionsHandler({ getUser, getConnections, env = process.
         if (!PROVIDERS.includes(provider)) return res.status(400).json({ error: 'Unknown tool.' });
         const token = await connections.remove(user.id, provider);
         if (token && provider === 'trello') await trello.revoke(env, token, fetchImpl).catch(() => {});
+        if (token && GOOGLE.includes(provider)) {
+          const left = await connections.list(user.id);
+          if (!left.some((c) => GOOGLE.includes(c.provider))) await google.revoke(token, fetchImpl).catch(() => {});
+        }
         return res.status(200).json({ ok: true });
       }
       return res.status(405).json({ error: 'Use GET or DELETE' });

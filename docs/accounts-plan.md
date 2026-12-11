@@ -26,7 +26,7 @@ Branch: `accounts`. `main` is production: every push to `main` deploys https://i
 
 1. **Google sign-in and the database**: done and live since 2026-12-10 (details below).
 2. **One-click Todoist and Trello** through each service's OAuth: done on `accounts`; Connect for both tested on the preview, live since 2026-12-11 (see "Step 2").
-3. **Google Calendar and Gmail** through Google OAuth, in Google's testing mode:
+3. **Google Calendar and Gmail** through Google OAuth, in Google's testing mode: code done on `accounts` (see "Step 3"), needs the owner setup there.
    - Reading Gmail is a "restricted" scope, so up to 100 listed test users can use it until Google approves the app, which needs a paid security assessment.
    - Babson Outlook is probably blocked by school IT. Personal Outlook.com accounts would work.
 4. **Canvas:** students can't create API keys, so people paste their Canvas calendar feed link (Calendar → Calendar Feed), with instructions.
@@ -84,6 +84,24 @@ Code done and tested locally (161 tests); not yet tried with the real Todoist ap
 Owner setup for step 2:
 1. Todoist: developer.todoist.com/appconsole.html -> Create a new app. Todoist allows one OAuth redirect URL per app: set it to the preview's `/api/todoist-connect` to test, then to `https://ishan-briefing-hub.vercel.app/api/todoist-connect` when merging. Put the Client ID and secret in Vercel as `TODOIST_CLIENT_ID` and `TODOIST_CLIENT_SECRET` (Production and Preview).
 2. Trello: add `TRELLO_KEY` to Preview too. In trello.com/power-ups/admin -> the Power-Up -> API key, add both the live address and the preview address under Allowed origins.
+
+## Step 3: where it stands
+
+- Same OAuth client as sign-in. `GET /api/google-connect?tool=gcal|gmail` starts; Google returns to `/api/google-connect` (the tool rides in the state, `gcal.<random>`). `access_type=offline`, `prompt=consent`, `login_hint` = the signed-in email. Scopes `openid email` plus `calendar.readonly` or `gmail.readonly`; the granted scopes are checked, since people can untick a box.
+- The refresh token is sealed in `vex_connection` (providers `gcal`, `gmail`), labelled with the Google account's email from the id_token.
+- Each brief trades it for an access token (`lib/google.js`). `invalid_grant` shows "Google access ended. Connect it again on your profile" in Sources.
+- Calendar (`lib/sources/gcal.js`): calendars ticked in Google Calendar (max 10), today's events, declined, cancelled and working-location events dropped, duplicates across calendars dropped. Shown under the existing `Google (personal)` source, labelled "Google Calendar".
+- Gmail (`lib/sources/gmail-api.js`): same query and limits as the IMAP reader, metadata only (From, To, Cc, Subject, labels, Gmail's snippet). Tabs come from `CATEGORY_*` labels.
+- A connected account wins over the owner's `GCAL_PERSONAL_ICS_URL` and Gmail app password.
+- Disconnect revokes at Google only when the other Google tool isn't connected (Google's revoke ends every permission).
+- Testing mode: only listed test users can connect, and Google ends access after 7 days. Leaving testing mode needs verification (calendar) and a paid security assessment (Gmail).
+
+Owner setup for step 3:
+
+1. Google Cloud Console, same project as sign-in: APIs & Services -> Library -> enable **Google Calendar API** and **Gmail API**.
+2. Google Auth Platform -> Data access -> Add or remove scopes: `.../auth/calendar.readonly` and `.../auth/gmail.readonly`.
+3. Audience: stay in Testing, add each person's Gmail address as a test user.
+4. Clients -> the web client -> Authorized redirect URIs: add `https://daily-briefing-hub-git-accounts-ishandh8-8391s-projects.vercel.app/api/google-connect` and `https://ishan-briefing-hub.vercel.app/api/google-connect`.
 
 ## Setup the owner has to do (needed before merging to main)
 

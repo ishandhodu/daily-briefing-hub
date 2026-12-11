@@ -46,6 +46,13 @@ Branch: `accounts`. `main` is production: every push to `main` deploys https://i
 - Delete account (`DELETE /api/account`): revokes Trello and Google access, then deletes the user row; everything else cascades.
 - Outlook Calendar through Microsoft sign-in was built and then dropped (2026-12-11): school accounts need IT approval, which blocked it. Removed from the code.
 
+## Student and professor connectors (2026-12-11)
+
+- Google Tasks (`gtasks`, `tasks.readonly`, `lib/sources/gtasks.js`) through the Google connect flow: tasks due today or overdue, as to-do items. Owner setup: enable Google Tasks API; add the scope under Data access.
+- Another calendar link (`ical`): any calendar feed, checked like Canvas (`calendarLink` in `lib/connect.js`) and read as the `Other calendar` source. Covers Moodle, Blackboard, Brightspace, Apple, published Outlook calendars, timetables.
+- Setup walkthrough's Connect step is now the real Connected tools card (resumes at that step after a connect, `sessionStorage vexSetupStep`). An empty brief with nothing connected shows "Connect your tools".
+- Considered and skipped: Google Classroom and Outlook sign-in (school accounts usually need IT approval), Notion (no standard "due today").
+
 ## Step 1: where it stands
 
 Done. Live on `main` since 2026-12-10, with real Google sign-in and Neon. Added after launch:

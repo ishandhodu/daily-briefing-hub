@@ -15,7 +15,7 @@ export function makeAccountHandler({ getUser, getConnections, getPool, env = pro
       const revokes = [];
       if (tokens.trello && env.TRELLO_KEY) revokes.push(trello.revoke(env, tokens.trello, fetchImpl));
       // One Google revoke ends every permission VEX has, so one token is enough.
-      const googleToken = tokens.gcal || tokens.gmail;
+      const googleToken = tokens.gcal || tokens.gmail || tokens.gtasks;
       if (googleToken) revokes.push(google.revoke(googleToken, fetchImpl));
       await Promise.allSettled(revokes);
       await getPool().query('delete from "user" where id = $1', [user.id]);

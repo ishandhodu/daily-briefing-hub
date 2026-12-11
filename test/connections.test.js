@@ -229,3 +229,18 @@ test('canvas: a feed link is checked, saved sealed, labelled with the school hos
   assert.equal(res.statusCode, 200);
   assert.deepEqual(await conns.tokens(userId), {});
 });
+
+test('another calendar: any public calendar feed link is checked and saved; it is used for the brief', async () => {
+  const fetchImpl = async (url) => (String(url).includes('page') ? new Response('<html>Sign in</html>') : new Response('BEGIN:VCALENDAR\nEND:VCALENDAR'));
+  const handler = makeConnectionsHandler({ getUser: async () => ({ id: userId, email: 'c@example.com' }), getConnections: () => conns, env: ENV, fetchImpl });
+  const post = (link) => call(handler, { method: 'POST', body: { provider: 'ical', link } });
+  assert.equal((await post('https://localhost/cal.ics')).statusCode, 400);
+  assert.match((await post('https://moodle.example.edu/page.ics')).body.error, /web page/);
+  const res = await post('webcal://moodle.example.edu/calendar/export_execute.php?authtoken=abc');
+  assert.deepEqual([res.statusCode, res.body], [200, { ok: true }]);
+  assert.deepEqual(await conns.tokens(userId), { ical: 'https://moodle.example.edu/calendar/export_execute.php?authtoken=abc' });
+  assert.equal((await call(handler)).body.tools.ical.label, 'moodle.example.edu');
+  assert.equal(sourceEnv({}, { email: 'c@example.com' }, { ical: 'https://x.example/a.ics', gtasks: 'g' }).OTHER_ICS_URL, 'https://x.example/a.ics');
+  assert.equal(sourceEnv({ GOOGLE_CLIENT_ID: 'i', GOOGLE_CLIENT_SECRET: 's' }, { email: 'c@example.com' }, { gtasks: 'g' }).GTASKS_REFRESH_TOKEN, 'g');
+  await conns.remove(userId, 'ical');
+});

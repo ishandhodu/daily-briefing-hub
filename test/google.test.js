@@ -7,6 +7,7 @@ import { emailFromIdToken, GOOGLE_TOOLS } from '../lib/google.js';
 import { eventToItem, fetchGoogleCalendar } from '../lib/sources/gcal.js';
 import { fetchGmailApi, parseAddresses, cleanSnippet } from '../lib/sources/gmail-api.js';
 import { gatherToday } from '../lib/gather.js';
+import { taskToItem, fetchGoogleTasks } from '../lib/sources/gtasks.js';
 import { todayBounds } from '../lib/today.js';
 import { makeGoogleConnect } from '../api/google-connect.js';
 import { makeConnectionsHandler } from '../api/connections.js';
@@ -247,4 +248,35 @@ test('gather: a connected Google account is used instead of the calendar link an
   assert.ok(!urls.some((u) => u.includes('gp.example')));
   assert.deepEqual(r.items.map((i) => [i.id, i.title, i.source]), [['gp1', 'Mine', 'Google (personal)']]);
   assert.deepEqual(r.sources.find((s) => s.name === 'Gmail'), { name: 'Gmail', configured: true, ok: true, error: null });
+});
+
+// --- Google Tasks ---
+
+test('google tasks: due today or overdue, not done; dates only', () => {
+  const item = (t) => taskToItem(t, BOUNDS, 'Google Tasks');
+  assert.deepEqual([item({ title: 'Essay', due: '2026-12-05T00:00:00.000Z' }).overdue, item({ title: 'Old', due: '2026-12-01T00:00:00.000Z' }).overdue], [false, true]);
+  assert.equal(item({ title: 'Later', due: '2026-12-06T00:00:00.000Z' }), null);
+  assert.equal(item({ title: 'No date' }), null);
+  assert.equal(item({ title: 'Done', due: '2026-12-05T00:00:00.000Z', status: 'completed' }), null);
+  assert.deepEqual(Object.keys(item({ title: 'x', due: '2026-12-05T00:00:00.000Z' })).sort(), ['allDay', 'end', 'group', 'id', 'kind', 'overdue', 'source', 'start', 'time', 'title']);
+});
+
+test('google tasks: reads every list, overdue first, and the connect flow asks for read-only tasks', async () => {
+  const urls = [];
+  const fetchImpl = async (url) => {
+    urls.push(String(url));
+    if (url.includes('oauth2')) return json({ access_token: 'acc' });
+    if (url.includes('/users/@me/lists')) return json({ items: [{ id: 'a' }, { id: 'b' }] });
+    if (url.includes('/lists/a/')) return json({ items: [{ title: 'Read ch. 4', due: '2026-12-05T00:00:00.000Z' }] });
+    return json({ items: [{ title: 'Late lab', due: '2026-12-02T00:00:00.000Z' }, { title: 'Next week', due: '2026-12-09T00:00:00.000Z' }] });
+  };
+  const r = await fetchGoogleTasks(ENV, 'refresh', BOUNDS, fetchImpl);
+  assert.deepEqual(r.items.map((i) => [i.title, i.overdue, i.kind]), [['Late lab', true, 'task'], ['Read ch. 4', false, 'task']]);
+  assert.ok(urls.some((u) => u.includes('showCompleted=false')));
+  assert.equal((await fetchGoogleTasks(ENV, null, BOUNDS)).configured, false);
+  assert.match((await fetchGoogleTasks(ENV, 'old', BOUNDS, async () => json({ error: 'invalid_grant' }, 400))).error, /Connect it again/);
+
+  const handler = makeGoogleConnect({ getUser: async () => ({ id: userId, email: 'g@example.com' }), getConnections: () => conns, env: ENV });
+  const res = await call(handler, { url: '/api/google-connect?tool=gtasks' });
+  assert.equal(new URL(res.headers.location).searchParams.get('scope'), 'openid email https://www.googleapis.com/auth/tasks.readonly');
 });

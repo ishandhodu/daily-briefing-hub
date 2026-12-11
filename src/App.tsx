@@ -425,6 +425,25 @@ function CanvasLogo({ className = 'size-8' }: { className?: string }) {
   return <img src="/logos/canvas.png" alt="" aria-hidden="true" draggable={false} className={cx('object-contain', className)} />;
 }
 
+// Google Tasks' mark: a blue circle with a white check.
+function GoogleTasksLogo({ className = 'size-8' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+      <circle cx="24" cy="24" r="20" fill="#1A73E8" />
+      <path d="m15 24.5 6 6 12-13" fill="none" stroke="#fff" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+// Any other calendar feed (Moodle, Blackboard, Apple...): a plain calendar in the accent colour.
+function CalendarLinkLogo({ className = 'size-8' }: { className?: string }) {
+  return (
+    <span aria-hidden="true" className={cx('grid shrink-0 place-items-center rounded-[22%] bg-accent-soft text-accent', className)}>
+      <Icon name="calendar" className="size-[62%]" />
+    </span>
+  );
+}
+
 function GoogleCalendarLogo({ className = 'size-8' }: { className?: string }) {
   return (
     <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
@@ -448,6 +467,8 @@ const LOGOS: Record<string, typeof TodoistLogo> = {
   'Google (personal)': GoogleCalendarLogo, 'Google (business)': GoogleCalendarLogo, gcal: GoogleCalendarLogo,
   Outlook: OutlookLogo, outlook: OutlookLogo,
   Gmail: GmailLogo, gmail: GmailLogo,
+  'Google Tasks': GoogleTasksLogo, gtasks: GoogleTasksLogo,
+  'Other calendar': CalendarLinkLogo, ical: CalendarLinkLogo,
 };
 
 function SourceLogo({ name, className = 'size-4' }: { name: string; className?: string }) {
@@ -545,7 +566,7 @@ function SignIn({ notice }: { notice: string }) {
           </div>
           <h1 className="head relative mt-8 text-3xl leading-tight text-ink sm:text-4xl">Your whole day on one page.</h1>
           <p className="relative mt-3 max-w-prose text-muted">
-            VEX reads your to-dos, Trello projects, Canvas assignments, calendars and inbox, then writes one calm plan for today.
+            VEX reads your classes, calendars, to-dos and inbox, then writes one calm plan for today. Made for students and professors.
           </p>
           <ul className="relative mt-6 space-y-3">
             {FEATURES.map((f) => (
@@ -557,7 +578,7 @@ function SignIn({ notice }: { notice: string }) {
           </ul>
           <div className="relative mt-8 flex flex-wrap items-center gap-2">
             <span className="mr-1 basis-full font-ui text-xs text-muted sm:basis-auto">Works with</span>
-            {['todoist', 'trello', 'canvas', 'gcal', 'outlook', 'gmail'].map((id) => (
+            {['canvas', 'gcal', 'gmail', 'gtasks', 'todoist', 'trello', 'ical'].map((id) => (
               <span key={id} title={CONNECTOR_NAMES[id]} className="themed grid size-8 place-items-center rounded-control bg-surface">
                 <SourceLogo name={id} className="size-4" />
                 <span className="sr-only">{CONNECTOR_NAMES[id]}</span>
@@ -603,13 +624,14 @@ function GoogleG({ className }: { className?: string }) {
 
 const FEATURES: { art: SpriteName; text: string }[] = [
   { art: 'check', text: 'A to-do list with overdue tasks first' },
-  { art: 'calendar', text: 'Meetings from your Google and Outlook calendars' },
+  { art: 'calendar', text: 'Meetings from Google Calendar or any calendar link' },
   { art: 'book', text: 'Canvas assignments due in the next two weeks' },
   { art: 'mail', text: 'Email sorted into action items, job alerts, finance and spam' },
 ];
 
 const CONNECTOR_NAMES: Record<string, string> = {
-  todoist: 'Todoist', trello: 'Trello', canvas: 'Canvas', gcal: 'Google Calendar', outlook: 'Outlook', gmail: 'Gmail',
+  todoist: 'Todoist', trello: 'Trello', canvas: 'Canvas', gcal: 'Google Calendar', gmail: 'Gmail', gtasks: 'Google Tasks',
+  ical: 'Moodle, Blackboard, Apple or any calendar link',
 };
 
 // Pixel drawings drifting in the margins on wide screens.
@@ -645,39 +667,27 @@ function Bubble({ text, id }: { text: string; id: string }) {
    the server is read no matter what is picked here.
    ============================================================ */
 
-const CONNECTORS: { id: string; name: string; what: string; icon: IconName }[] = [
-  { id: 'todoist', name: 'Todoist', what: 'Your to-do list', icon: 'tasks' },
-  { id: 'trello', name: 'Trello', what: 'Projects in progress', icon: 'board' },
-  { id: 'canvas', name: 'Canvas', what: 'Assignments for school', icon: 'school' },
-  { id: 'gcal', name: 'Google Calendar', what: 'Personal meetings', icon: 'calendar' },
-  { id: 'outlook', name: 'Outlook', what: 'Outlook calendar meetings', icon: 'calendar' },
-  { id: 'gmail', name: 'Gmail', what: 'Important emails', icon: 'mail' },
-];
 const STEPS = ['Welcome', 'Connect', 'Guide', 'Look', 'Ready'];
 
-function Onboarding({ name, setName, museId, setMuse, theme, setTheme, onBuild, onSignOut, lock }: {
-  lock: GuideLock;
+// Connecting a tool leaves the page; this remembers to come back to the Connect step.
+const SETUP_STEP = 'vexSetupStep';
+
+function Onboarding({ name, setName, museId, setMuse, theme, setTheme, onBuild, onSignOut, lock, connectNotice }: {
+  lock: GuideLock; connectNotice: string;
   name: string; setName: (n: string) => void; museId: MuseId; setMuse: (m: MuseId) => void;
   theme: Theme; setTheme: (t: Theme) => void; onBuild: () => void; onSignOut: () => void;
 }) {
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(() => {
+    const saved = Number(sessionStorage.getItem(SETUP_STEP));
+    sessionStorage.removeItem(SETUP_STEP);
+    return Number.isInteger(saved) && saved > 0 && saved < STEPS.length ? saved : 0;
+  });
   const [draft, setDraft] = useState(name);
-  const [links, setLinks] = useState<Record<string, 'idle' | 'busy' | 'done'>>({});
+  const [toolsChanged, setToolsChanged] = useState(Boolean(connectNotice));
   const heading = useRef<HTMLHeadingElement>(null);
   const now = useNow(60_000);
   useEffect(() => { heading.current?.focus(); }, [step]);
 
-  const connect = (id: string) => {
-    if (links[id] === 'busy') return;
-    if (links[id] === 'done') { setLinks((l) => ({ ...l, [id]: 'idle' })); return; }
-    setLinks((l) => ({ ...l, [id]: 'busy' }));
-    setTimeout(() => setLinks((l) => ({ ...l, [id]: 'done' })), 650 + Math.random() * 500);
-  };
-  const connectAll = () => CONNECTORS.forEach((c, i) => {
-    if (links[c.id] === 'done') return;
-    setTimeout(() => connect(c.id), i * 160);
-  });
-  const linked = CONNECTORS.filter((c) => links[c.id] === 'done').length;
   const muse = MUSES.find((m) => m.id === museId) ?? MUSES[0];
   const next = () => {
     if (step === 0) setName(draft.trim().slice(0, 24) || name);
@@ -717,41 +727,12 @@ function Onboarding({ name, setName, museId, setMuse, theme, setTheme, onBuild, 
         {step === 1 && (
           <section>
             {title('Connect your tools')}
-            <p className="mt-4 max-w-[52ch] text-lg text-muted">Pick where your day lives. VEX only reads from these, it never changes anything.</p>
-            <div className="mt-8 flex items-center justify-between">
-              <p className="font-ui text-sm font-semibold text-muted" aria-live="polite">{linked} of {CONNECTORS.length} connected</p>
-              {linked < CONNECTORS.length && <button type="button" onClick={connectAll} className="font-ui text-sm font-bold text-accent hover:underline">Connect all</button>}
+            <p className="mt-4 max-w-[56ch] text-lg text-muted">
+              Connect the places your day lives. Each one asks you to say yes, then brings you back here. VEX only reads; it never changes anything. You can skip this and connect later from your profile.
+            </p>
+            <div className="mt-6">
+              <ConnectedTools notice={connectNotice} onChange={() => setToolsChanged(true)} onLeave={() => sessionStorage.setItem(SETUP_STEP, '1')} />
             </div>
-            <ul className="mt-3 grid gap-3 sm:grid-cols-2">
-              {CONNECTORS.map((c) => {
-                const st = links[c.id] ?? 'idle';
-                return (
-                  <li key={c.id}>
-                    <button type="button" onClick={() => connect(c.id)} aria-pressed={st === 'done'}
-                      className={cx('themed flex w-full items-center gap-4 rounded-card border p-4 text-left',
-                        st === 'done' ? 'border-accent bg-accent-soft' : 'border-line bg-surface hover:border-muted')}>
-                      <span className="relative grid size-12 shrink-0 place-items-center rounded-control border border-line bg-white">
-                        <SourceLogo name={c.id} className="size-8" />
-                        {st === 'done' && (
-                          <span className="absolute -bottom-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-accent text-on-accent ring-2 ring-surface">
-                            <Icon name="check" className="size-3" strokeWidth={3} />
-                          </span>
-                        )}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-ui text-[15px] font-bold text-ink">{c.name}</span>
-                        <span className="block text-sm text-muted">{c.what}</span>
-                      </span>
-                      <span className={cx('flex items-center gap-1.5 font-ui text-xs font-bold', st === 'done' ? 'text-accent' : 'text-muted')}>
-                        {st === 'busy' && <span className="vex-spin size-3.5 rounded-full border-2 border-line border-t-accent" aria-hidden="true" />}
-                        {st === 'done' && <Icon name="check" className="size-4" strokeWidth={2.4} />}
-                        {st === 'idle' ? 'Connect' : st === 'busy' ? 'Connecting' : 'Connected'}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
           </section>
         )}
 
@@ -812,7 +793,7 @@ function Onboarding({ name, setName, museId, setMuse, theme, setTheme, onBuild, 
           <section className="flex flex-col items-start">
             {title(<>You're all set, <span className="font-serif font-normal italic tracking-normal">{name}.</span></>)}
             <ul className="mt-8 space-y-3 font-ui text-[15px] font-semibold text-ink">
-              <li className="flex items-center gap-3"><Icon name="check" className="size-5 text-accent" strokeWidth={2.2} />{linked ? `${linked} of ${CONNECTORS.length} tools connected` : 'Your tools are ready'}</li>
+              <li className="flex items-center gap-3"><Icon name="check" className="size-5 text-accent" strokeWidth={2.2} />{toolsChanged ? 'Your tools are connected' : 'Connect more tools any time from your profile'}</li>
               <li className="flex items-center gap-3"><img src={`/avatars/${muse.id}.png`} alt="" className="pixel size-5 object-contain" />{muse.name} will guide you today</li>
               <li className="flex items-center gap-3"><Icon name="check" className="size-5 text-accent" strokeWidth={2.2} />{THEMES.find((t) => t.id === theme)?.label} design</li>
             </ul>
@@ -1632,16 +1613,24 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-type ToolId = 'todoist' | 'trello' | 'gcal' | 'gmail' | 'canvas';
+type ToolId = 'canvas' | 'gcal' | 'gmail' | 'gtasks' | 'todoist' | 'trello' | 'ical';
 interface ToolStatus { available: boolean; connected: boolean; label: string | null; since: string | null }
-const TOOL_INFO: { id: ToolId; name: string; logo: typeof TodoistLogo; reads: string }[] = [
-  { id: 'todoist', name: 'Todoist', logo: TodoistLogo, reads: "Today's and overdue tasks" },
-  { id: 'trello', name: 'Trello', logo: TrelloLogo, reads: 'Cards due today, from every board' },
+// link: connected by pasting a calendar feed link, with how to find it.
+const TOOL_INFO: { id: ToolId; name: string; logo: typeof TodoistLogo; reads: string; link?: { help: ReactNode; placeholder: string } }[] = [
+  { id: 'canvas', name: 'Canvas', logo: CanvasLogo, reads: 'Assignments due in the next two weeks', link: {
+    help: <>In Canvas, open <b className="text-ink">Calendar</b>, then <b className="text-ink">Calendar Feed</b> (bottom right), and copy the link. Keep it private: anyone with it can see your assignments.</>,
+    placeholder: 'https://school.instructure.com/feeds/calendars/user_….ics' } },
   { id: 'gcal', name: 'Google Calendar', logo: GoogleCalendarLogo, reads: "Today's events from your calendars" },
   { id: 'gmail', name: 'Gmail', logo: GmailLogo, reads: 'Last 24 hours of inbox: sender, subject, first line' },
-  { id: 'canvas', name: 'Canvas', logo: CanvasLogo, reads: 'Assignments due in the next two weeks' },
+  { id: 'gtasks', name: 'Google Tasks', logo: GoogleTasksLogo, reads: 'Tasks due today and overdue' },
+  { id: 'todoist', name: 'Todoist', logo: TodoistLogo, reads: "Today's and overdue tasks" },
+  { id: 'trello', name: 'Trello', logo: TrelloLogo, reads: 'Cards due today, from every board' },
+  { id: 'ical', name: 'Another calendar', logo: CalendarLinkLogo, reads: 'Moodle, Blackboard, Brightspace, Apple, Outlook, timetables', link: {
+    help: <>Paste a calendar feed link (it often ends in <b className="text-ink">.ics</b>). Moodle: Calendar, then Export calendar. Blackboard: Calendar, then Share calendar. Brightspace: Calendar, then Subscribe. Outlook: Settings, Calendar, Shared calendars, Publish, then the ICS link. Keep it private.</>,
+    placeholder: 'https://…/calendar.ics' } },
 ];
-const connectHref = (id: ToolId) => (id === 'gcal' || id === 'gmail' ? `/api/google-connect?tool=${id}` : `/api/${id}-connect`);
+const GOOGLE_TOOLS: ToolId[] = ['gcal', 'gmail', 'gtasks'];
+const connectHref = (id: ToolId) => (GOOGLE_TOOLS.includes(id) ? `/api/google-connect?tool=${id}` : `/api/${id}-connect`);
 const CONNECT_RESULT: Record<string, string> = {
   'connected=todoist': 'Todoist is connected. Your brief now includes your tasks.',
   'connected=trello': 'Trello is connected. Your brief now includes your cards.',
@@ -1652,12 +1641,16 @@ const CONNECT_RESULT: Record<string, string> = {
   'connect_error=gcal': "Google Calendar wasn't connected. Try again, and leave the permission box ticked.",
   'connect_error=gmail': "Gmail wasn't connected. Try again, and leave the permission box ticked.",
   'connect_error=google': "Google wasn't connected. Try again.",
+  'connected=gtasks': 'Google Tasks is connected. Your brief now includes your tasks.',
+  'connect_error=gtasks': "Google Tasks wasn't connected. Try again, and leave the permission box ticked.",
 };
 
-function ConnectedTools({ notice, onChange }: { notice: string; onChange: () => void }) {
+// onLeave: called just before the browser goes to a service to connect it (the setup walkthrough
+// uses it to come back to the right step).
+function ConnectedTools({ notice, onChange, onLeave }: { notice: string; onChange: () => void; onLeave?: () => void }) {
   const [data, setData] = useState<{ owner: boolean; tools: Record<ToolId, ToolStatus> } | 'error' | null>(null);
   const [busy, setBusy] = useState<ToolId | null>(null);
-  const [canvasForm, setCanvasForm] = useState<{ open: boolean; link: string; error: string; saving: boolean }>({ open: false, link: '', error: '', saving: false });
+  const [linkForm, setLinkForm] = useState<{ tool: ToolId | null; link: string; error: string; saving: boolean }>({ tool: null, link: '', error: '', saving: false });
   const loadTools = useCallback(async () => {
     try {
       const res = await fetch('/api/connections');
@@ -1677,21 +1670,21 @@ function ConnectedTools({ notice, onChange }: { notice: string; onChange: () => 
     onChange();
   };
 
-  const saveCanvas = async (e: React.FormEvent) => {
+  const saveLink = async (e: React.FormEvent) => {
     e.preventDefault();
-    setCanvasForm((f) => ({ ...f, saving: true, error: '' }));
+    setLinkForm((f) => ({ ...f, saving: true, error: '' }));
     try {
       const res = await fetch('/api/connections', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: 'canvas', link: canvasForm.link }),
+        body: JSON.stringify({ provider: linkForm.tool, link: linkForm.link }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || "Couldn't save the link. Try again.");
-      setCanvasForm({ open: false, link: '', error: '', saving: false });
+      setLinkForm({ tool: null, link: '', error: '', saving: false });
       await loadTools();
       onChange();
     } catch (err) {
-      setCanvasForm((f) => ({ ...f, saving: false, error: err instanceof Error ? err.message : "Couldn't save the link. Try again." }));
+      setLinkForm((f) => ({ ...f, saving: false, error: err instanceof Error ? err.message : "Couldn't save the link. Try again." }));
     }
   };
 
@@ -1704,8 +1697,10 @@ function ConnectedTools({ notice, onChange }: { notice: string; onChange: () => 
       {data && data !== 'error' && (
         <>
           <ul>
-            {TOOL_INFO.map(({ id, name, logo: Logo, reads }) => {
-              const t = data.tools[id];
+            {TOOL_INFO.map(({ id, name, logo: Logo, reads, link }) => {
+              // A tool the server doesn't know yet (an older deploy) shows as not available.
+              const t = data.tools[id] ?? { available: false, connected: false, label: null, since: null };
+              const open = linkForm.tool === id;
               return (
                 <li key={id} className="border-b border-line py-3.5 last:border-b-0">
                 <div className="flex items-center gap-3">
@@ -1721,35 +1716,33 @@ function ConnectedTools({ notice, onChange }: { notice: string; onChange: () => 
                       className="themed shrink-0 rounded-control border border-line px-3 py-1.5 font-ui text-[13px] font-semibold text-ink hover:bg-surface-2 disabled:opacity-60">
                       {busy === id ? 'Disconnecting…' : 'Disconnect'}
                     </button>
-                  ) : id === 'canvas' ? (
-                    <button type="button" onClick={() => setCanvasForm((f) => ({ ...f, open: !f.open, error: '' }))} aria-expanded={canvasForm.open}
+                  ) : link && t.available ? (
+                    <button type="button" onClick={() => setLinkForm({ tool: open ? null : id, link: '', error: '', saving: false })} aria-expanded={open}
                       className={cx('themed shrink-0 rounded-control px-3 py-1.5 font-ui text-[13px] font-semibold',
-                        canvasForm.open ? 'border border-line text-ink hover:bg-surface-2' : 'bg-accent text-on-accent hover:opacity-90')}>
-                      {canvasForm.open ? 'Cancel' : 'Add link'}
+                        open ? 'border border-line text-ink hover:bg-surface-2' : 'bg-accent text-on-accent hover:opacity-90')}>
+                      {open ? 'Cancel' : 'Add link'}
                     </button>
                   ) : t.available ? (
-                    <a href={connectHref(id)}
+                    <a href={connectHref(id)} onClick={onLeave}
                       className="themed shrink-0 rounded-control bg-accent px-3 py-1.5 font-ui text-[13px] font-semibold text-on-accent hover:opacity-90">
                       Connect
                     </a>
                   ) : null}
                 </div>
-                {id === 'canvas' && !t.connected && canvasForm.open && (
-                  <form onSubmit={saveCanvas} className="mt-3 space-y-2">
-                    <label htmlFor="canvas-link" className="block font-ui text-xs text-muted">
-                      In Canvas, open <b className="text-ink">Calendar</b>, then <b className="text-ink">Calendar Feed</b> (bottom right), and copy the link. Keep it private: anyone with it can see your assignments.
-                    </label>
+                {link && !t.connected && open && (
+                  <form onSubmit={saveLink} className="mt-3 space-y-2">
+                    <label htmlFor={`${id}-link`} className="block font-ui text-xs text-muted">{link.help}</label>
                     <div className="flex gap-2">
-                      <input id="canvas-link" type="url" inputMode="url" autoComplete="off" spellCheck={false} required
-                        placeholder="https://school.instructure.com/feeds/calendars/user_….ics"
-                        value={canvasForm.link} onChange={(e) => setCanvasForm((f) => ({ ...f, link: e.target.value }))}
+                      <input id={`${id}-link`} type="url" inputMode="url" autoComplete="off" spellCheck={false} required autoFocus
+                        placeholder={link.placeholder}
+                        value={linkForm.link} onChange={(e) => setLinkForm((f) => ({ ...f, link: e.target.value }))}
                         className="themed min-w-0 flex-1 rounded-control border border-line bg-surface px-3 py-1.5 font-ui text-[13px] text-ink placeholder:text-muted" />
-                      <button type="submit" disabled={canvasForm.saving || !canvasForm.link.trim()}
+                      <button type="submit" disabled={linkForm.saving || !linkForm.link.trim()}
                         className="themed shrink-0 rounded-control bg-accent px-3 py-1.5 font-ui text-[13px] font-semibold text-on-accent hover:opacity-90 disabled:opacity-60">
-                        {canvasForm.saving ? 'Checking…' : 'Save'}
+                        {linkForm.saving ? 'Checking…' : 'Save'}
                       </button>
                     </div>
-                    {canvasForm.error && <p className="font-ui text-xs font-semibold text-warn" role="alert">{canvasForm.error}</p>}
+                    {linkForm.error && <p className="font-ui text-xs font-semibold text-warn" role="alert">{linkForm.error}</p>}
                   </form>
                 )}
                 </li>
@@ -2400,6 +2393,7 @@ export default function App() {
   const finishBuild = useCallback(() => { setStage('ready'); window.scrollTo(0, 0); }, []);
   const finishIntro = () => {
     save({ onboarded: true });
+    setView('brief');
     if (!onboarded) { setOnboarded(true); setGuideChangedAt(new Date().toISOString()); }
     setStage('building');
   };
@@ -2416,7 +2410,7 @@ export default function App() {
   if (stage === 'onboarding') {
     return (
       <Onboarding name={profile.name} setName={(n) => setProfile((p) => ({ ...p, name: n }))}
-        museId={profile.muse} setMuse={chooseGuide} lock={guideLock}
+        museId={profile.muse} setMuse={chooseGuide} lock={guideLock} connectNotice={connectNotice}
         theme={theme} setTheme={setTheme} onBuild={finishIntro} onSignOut={() => signOut()} />
     );
   }
@@ -2461,6 +2455,17 @@ export default function App() {
               data?.status === 'model_error'
                 ? <p className="mt-4 max-w-[60ch] text-[17px] text-ink">The summary could not be written this time, so everything is listed as it came in.</p>
                 : data?.note ? <p className="mt-4 max-w-[60ch] font-serif text-[21px] leading-snug text-ink">{data.note}</p> : null
+            )}
+            {brief.phase === 'ready' && data && !data.sources.some((s) => s.configured) && (
+              <Card className="mt-6 flex flex-wrap items-center gap-4 p-5">
+                <p className="min-w-0 flex-1 text-[16px] text-ink">
+                  <b className="font-ui">Nothing is connected yet.</b> Connect Canvas, Google Calendar, Gmail or your to-do app and VEX fills this page for you.
+                </p>
+                <button type="button" onClick={() => { openProfile(); window.setTimeout(() => document.getElementById('tools')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }}
+                  className="themed shrink-0 rounded-control bg-accent px-4 py-2.5 font-ui text-sm font-semibold text-on-accent hover:opacity-90">
+                  Connect your tools
+                </button>
+              </Card>
             )}
             {failed.length > 0 && (
               <p className="mt-4 flex items-start gap-2 font-ui text-sm font-semibold text-warn">

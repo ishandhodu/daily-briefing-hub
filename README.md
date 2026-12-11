@@ -52,9 +52,9 @@ Set these in `.env` locally and in Vercel for the deployed site.
 | `GMAIL_USER` | The Gmail address to read |
 | `GMAIL_APP_PASSWORD` | myaccount.google.com/apppasswords (needs 2-Step Verification) |
 
-Anyone can connect their own Todoist, Trello, Google Calendar and Gmail from the profile page (read-only), and paste their own Canvas calendar feed link (Canvas: Calendar -> Calendar Feed). The link is checked when saved and stored sealed like a token, since anyone with it can see that person's assignments. Their tokens are stored encrypted in Postgres, with a key derived from `BETTER_AUTH_SECRET`; changing that secret means everyone reconnects. The other tool keys are the owner's: only people in `OWNER_EMAILS` get them. A connected Google Calendar or Gmail is used instead of the owner's calendar link or app password.
+Anyone can connect their own Todoist, Trello, Google Calendar, Gmail and Google Tasks from the profile page (read-only), and paste their own Canvas calendar feed link (Canvas: Calendar -> Calendar Feed) and one other calendar feed link (Moodle, Blackboard, Brightspace, Apple, a published Outlook calendar, a timetable). The link is checked when saved and stored sealed like a token, since anyone with it can see that person's assignments. Their tokens are stored encrypted in Postgres, with a key derived from `BETTER_AUTH_SECRET`; changing that secret means everyone reconnects. The other tool keys are the owner's: only people in `OWNER_EMAILS` get them. A connected Google Calendar or Gmail is used instead of the owner's calendar link or app password.
 
-Google Calendar and Gmail use the sign-in Google client with two more read-only permissions (`calendar.readonly`, `gmail.readonly`). While the Google app is in testing mode, only the test users listed on its consent screen can connect them, and Google ends their access after 7 days; the Sources card then says to connect again. Gmail is read through the Gmail API: sender, subject, labels and Gmail's short snippet, never full bodies.
+Google Calendar, Gmail and Google Tasks use the sign-in Google client with more read-only permissions (`calendar.readonly`, `gmail.readonly`, `tasks.readonly`; enable the Google Tasks API too). While the Google app is in testing mode, only the test users listed on its consent screen can connect them, and Google ends their access after 7 days; the Sources card then says to connect again. Gmail is read through the Gmail API: sender, subject, labels and Gmail's short snippet, never full bodies.
 
 Outlook is optional. If it isn't connected, school meetings are left out.
 
@@ -68,7 +68,7 @@ On a person's first sign-in, a short onboarding walks through five steps: your n
 
 Each person gets one saved brief per day. At 5:45 AM New York time a morning job (Vercel Schedules, `api/morning.js`, private: no public address) builds it for everyone who used VEX in the last 14 days and has tools, so it's ready when they open VEX. Opening VEX shows the saved copy; only **Refresh brief** builds a new one, and if nothing changed since the saved copy, the model isn't asked again. Model calls are capped per person per day (`BRIEF_DAILY_LIMIT`); past the cap, Refresh shows the raw list.
 
-The onboarding is for demos. Name, guide and design are real settings. The connector step is for show: every connector with keys in Vercel is read no matter what is clicked there.
+The onboarding is for demos. Name, guide and design are real settings. The Connect step uses the real Connected tools card; connecting a tool leaves the page and setup resumes at that step.
 
 The front end lives in `src/App.tsx` and `src/index.css`. It has no component or icon libraries: icons are inline SVG and fonts are Manrope, DM Sans and Playfair Display from Google Fonts.
 
@@ -85,6 +85,6 @@ The front end lives in `src/App.tsx` and `src/index.css`. It has no component or
 - **Your guide** is free to pick during setup, then can be changed once a week (the server enforces it). **Design** (Focus, Editorial, Night) is in Settings.
 - **Privacy Policy** (`/privacy`) and **Terms** (`/terms`): public pages, linked from sign-in and the profile. Keep them in step with what the code collects.
 - **Past briefs** (menu): the last 30 days of saved briefs, with what you ticked off each day.
-- **Profile**: click your guide (bottom left) or **Profile** in the menu. Shows your Google name, email and photo, when you joined, **Connected tools** (connect or disconnect Todoist, Trello, Google Calendar and Gmail, or add a Canvas feed link), and **Delete account**, new briefs used today, your preferences, and the devices you're signed in on, with **Sign out of other devices**.
+- **Profile**: click your guide (bottom left) or **Profile** in the menu. Shows your Google name, email and photo, when you joined, **Connected tools** (connect or disconnect Canvas, Google Calendar, Gmail, Google Tasks, Todoist, Trello and another calendar link; the same card is the Connect step of the first-time setup), and **Delete account**, new briefs used today, your preferences, and the devices you're signed in on, with **Sign out of other devices**.
 
 Theme, name, guide, ticks and saved items are saved to your account, so they follow you between devices. Ticks and saves are kept for 60 days. The day's brief is saved too, including its email summary and the sender and subject of each listed email; email bodies are never stored. Briefs are kept for 60 days; the morning job deletes older ones. The first time you sign in, settings already in this browser from before accounts are copied to your account and then removed from the browser.

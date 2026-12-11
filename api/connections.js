@@ -1,14 +1,16 @@
 import { accounts, currentUser, isOwner } from '../lib/accounts.js';
 import { PROVIDERS } from '../lib/connections.js';
 import { readBody } from '../lib/auth.js';
-import { todoist, trello, canvas } from '../lib/connect.js';
-import { google } from '../lib/google.js';
+import { todoist, trello, canvas, calendarLink } from '../lib/connect.js';
+import { google, GOOGLE_TOOL_IDS } from '../lib/google.js';
 
-const TOOLS = { todoist, trello, gcal: google, gmail: google, canvas };
-const GOOGLE = ['gcal', 'gmail'];
+const TOOLS = { todoist, trello, gcal: google, gmail: google, gtasks: google, canvas, ical: calendarLink };
+const GOOGLE = GOOGLE_TOOL_IDS;
+// Tools connected by pasting a link, and how each link is checked.
+const LINKS = { canvas, ical: calendarLink };
 
 // GET: each tool, whether it can be connected here and whether this person has.
-// POST { provider: 'canvas', link }: check and save a Canvas calendar feed link.
+// POST { provider: 'canvas' | 'ical', link }: check and save a pasted calendar feed link.
 // DELETE ?provider=...: disconnect, and revoke the token with the service. Google's revoke ends every
 // permission VEX has, so a Google token is only revoked when the other Google tool isn't connected.
 export function makeConnectionsHandler({ getUser, getConnections, env = process.env, fetchImpl = fetch }) {
@@ -27,10 +29,11 @@ export function makeConnectionsHandler({ getUser, getConnections, env = process.
       }
       if (req.method === 'POST') {
         const body = readBody(req);
-        if (body.provider !== 'canvas') return res.status(400).json({ error: 'Unknown tool.' });
-        const checked = await canvas.check(body.link, fetchImpl);
+        const tool = Object.hasOwn(LINKS, body.provider) ? LINKS[body.provider] : null;
+        if (!tool) return res.status(400).json({ error: 'Unknown tool.' });
+        const checked = await tool.check(body.link, fetchImpl);
         if (checked.error) return res.status(400).json({ error: checked.error });
-        await connections.save(user.id, 'canvas', checked.link, checked.label);
+        await connections.save(user.id, body.provider, checked.link, checked.label);
         return res.status(200).json({ ok: true });
       }
       if (req.method === 'DELETE') {

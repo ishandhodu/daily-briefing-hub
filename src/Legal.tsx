@@ -37,7 +37,7 @@ function Privacy() {
           <li><b>Sign-in sessions</b>: the device and browser type and IP address, to keep you signed in and list your devices. Sessions end after 30 days.</li>
           <li><b>Your settings</b>: the name VEX calls you, your guide and design, and the items you tick off or save.</li>
           <li><b>Each day's brief</b>: the tasks, events and assignments in it, the email summary, and the sender and subject of the emails it lists. Never full email bodies.</li>
-          <li><b>Access to the tools you connect</b>: the access keys (or, for Canvas, the feed link) VEX uses to read them. These are stored encrypted.</li>
+          <li><b>Access to the tools you connect</b>: the access keys (or, for Canvas and other calendars, the feed link) VEX uses to read them. These are stored encrypted.</li>
           <li><b>Usage counts</b>: how many new briefs you made each day, to apply the daily limit.</li>
         </ul>
         <p>Briefs, ticks, saved items and usage counts are deleted after 60 days.</p>
@@ -50,6 +50,8 @@ function Privacy() {
           <li><b>Trello</b>: cards due today, and the cards in a list with "in progress" in its name.</li>
           <li><b>Canvas</b>: assignments in your calendar feed for the next two weeks.</li>
           <li><b>Google Calendar</b>: today's events.</li>
+          <li><b>Google Tasks</b>: tasks due today or overdue.</li>
+          <li><b>Another calendar link</b> you paste (for example Moodle, Blackboard, Brightspace or Apple Calendar): today's events.</li>
           <li><b>Gmail</b>: the last 24 hours of your inbox: each email's sender, subject, labels and Gmail's short preview (about 200 characters). VEX doesn't read full email bodies or attachments.</li>
         </ul>
       </Section>
@@ -66,7 +68,7 @@ function Privacy() {
 
       <Section title="Google user data">
         <p>VEX's use and transfer to any other app of information received from Google APIs will adhere to the <A href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</A>, including the Limited Use requirements.</p>
-        <p>Google Calendar and Gmail data is used only to build your brief, which only you can see. It isn't used for ads, sold, or used to train AI models, and people can't read it except as described above.</p>
+        <p>Google Calendar, Gmail and Google Tasks data is used only to build your brief, which only you can see. It isn't used for ads, sold, or used to train AI models, and people can't read it except as described above.</p>
       </Section>
 
       <Section title="Your choices">

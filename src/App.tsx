@@ -127,6 +127,8 @@ type SavedItem = { key: string; title: string; time: string | null };
 type Profile = { name: string; muse: MuseId };
 interface ServerState {
   theme?: Theme;
+  layout?: 'sections' | 'timeline' | 'focus';
+  layoutChangedAt?: string;
   profile?: Partial<Profile> & { museChangedAt?: string };
   onboarded?: boolean;
   done?: Record<string, string[]>;
@@ -1108,6 +1110,207 @@ function Rhythm({ events, savedKeys, toggleSave }: { events: Entry[]; savedKeys:
   );
 }
 
+/* ---------- Brief layouts: by topic (default), by time of day, top three ---------- */
+
+type Layout = 'sections' | 'timeline' | 'focus';
+const LAYOUTS: { id: Layout; label: string; blurb: string }[] = [
+  { id: 'sections', label: 'By topic', blurb: 'To-dos, projects, school, meetings and email, each with its own heading.' },
+  { id: 'timeline', label: 'By time of day', blurb: 'Morning, afternoon and evening, with meetings, tasks and deadlines in order.' },
+  { id: 'focus', label: 'Top three', blurb: 'The three things to do first, with everything else folded away.' },
+];
+const GROUP_LABEL: Record<Group, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', anytime: 'Any time today' };
+
+interface LayoutProps {
+  plan: { todos: Entry[]; events: Entry[] };
+  school: School;
+  data: Brief | null;
+  done: string[];
+  doneCount: number;
+  toggleDone: (e: Entry) => void;
+  savedKeys: string[];
+  toggleSave: (e: Entry) => void;
+}
+
+// Assignments due today, as brief entries placed by their due time.
+function dueToday(school: School): Entry[] {
+  return school.assignments.filter((a) => a.dueLabel.startsWith('Today')).map((a) => ({
+    title: a.course ? `${a.title} (${a.course})` : a.title,
+    group: a.allDay ? 'anytime' : partOfDay(new Date(a.due).getHours()),
+    time: a.allDay ? null : `Due ${new Date(a.due).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`,
+    sources: ['Canvas'], flag: null, overdue: false, kind: 'assignment',
+  }));
+}
+
+function PlainRow({ e, icon, savedKeys, toggleSave }: { e: Entry; icon: IconName; savedKeys: string[]; toggleSave: (e: Entry) => void }) {
+  return (
+    <li className="flex items-start gap-3 rounded-control px-2 py-2.5">
+      <span className="themed mt-0.5 grid size-[22px] shrink-0 place-items-center rounded-[6px] bg-accent-soft text-accent"><Icon name={icon} className="size-3.5" /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-ink">{e.title}</span>
+        <span className="mt-0.5 block font-ui text-xs font-semibold text-muted">{e.time ?? 'All day'}<span className="mx-1.5">·</span><SourceNames sources={e.sources} /></span>
+        {e.flag && <span className="mt-1.5 flex gap-2 text-sm text-ink"><Icon name="flag" className="mt-0.5 size-4 shrink-0 text-accent" />{e.flag}</span>}
+      </span>
+      {e.kind === 'event' && <SaveToggle saved={savedKeys.includes(entryKey(e))} onToggle={() => toggleSave(e)} title={e.title} />}
+    </li>
+  );
+}
+
+// The parts every layout keeps: projects, school and email.
+function ProjectsBlock({ data }: { data: Brief | null }) {
+  return (
+    <section aria-labelledby="projects" className="scroll-mt-24">
+      <SectionHead id="projects" title="Projects in progress"
+        aside={<span className="inline-flex items-center gap-1.5"><TrelloLogo className="size-4" />{data?.projects?.cards.length ? `${data.projects.board}, ${plural(data.projects.cards.length, 'card')}` : 'Trello'}</span>} />
+      <ProjectsSection projects={data?.projects} />
+    </section>
+  );
+}
+function SchoolBlock({ school }: { school: School }) {
+  return (
+    <section aria-labelledby="school" className="scroll-mt-24">
+      <SectionHead id="school" title="School" aside={<span className="inline-flex items-center gap-1.5"><CanvasLogo className="size-4" />{school.assignments.length ? plural(school.assignments.length, 'assignment') : 'Canvas'}</span>} />
+      <SchoolSection school={school} />
+    </section>
+  );
+}
+function MailBlock({ data }: { data: Brief | null }) {
+  return (
+    <section aria-labelledby="mail" className="scroll-mt-24">
+      <SectionHead id="mail" title="Important emails" aside="Last 24 hours" />
+      <EmailSection email={data?.email ?? null} source={data?.sources.find((x) => x.name === 'Gmail')} />
+    </section>
+  );
+}
+
+function SectionsLayout({ plan, school, data, done, doneCount, toggleDone, savedKeys, toggleSave }: LayoutProps) {
+  return (
+    <>
+      <section aria-labelledby="todo" className="scroll-mt-24">
+        <SectionHead id="todo" title="To-do list" aside={plan.todos.length ? `${doneCount} of ${plan.todos.length} done` : undefined} />
+        <TodoList tasks={plan.todos} done={done} toggleDone={toggleDone} savedKeys={savedKeys} toggleSave={toggleSave} />
+      </section>
+      <ProjectsBlock data={data} />
+      <SchoolBlock school={school} />
+      <section aria-labelledby="rhythm" className="scroll-mt-24">
+        <SectionHead id="rhythm" title="Today's rhythm" aside={plan.events.length ? plural(plan.events.length, 'meeting') : undefined} />
+        <Rhythm events={plan.events} savedKeys={savedKeys} toggleSave={toggleSave} />
+      </section>
+      <MailBlock data={data} />
+    </>
+  );
+}
+
+function TimelineLayout({ plan, school, data, done, doneCount, toggleDone, savedKeys, toggleSave }: LayoutProps) {
+  const due = dueToday(school);
+  const groups = (['morning', 'afternoon', 'evening', 'anytime'] as Group[]).map((g) => ({
+    g,
+    events: plan.events.filter((e) => e.group === g),
+    due: due.filter((e) => e.group === g),
+    tasks: plan.todos.filter((e) => e.group === g),
+  })).filter((x) => x.events.length + x.due.length + x.tasks.length > 0);
+  return (
+    <>
+      <section aria-labelledby="todo" className="scroll-mt-24">
+        <SectionHead id="todo" title="Your day, in order" aside={plan.todos.length ? `${doneCount} of ${plan.todos.length} done` : undefined} />
+        {groups.length === 0 && <p className="text-muted">Nothing scheduled or due today.</p>}
+        <div id="rhythm" className="scroll-mt-24 space-y-7">
+          {groups.map(({ g, events, due: deadlines, tasks }) => (
+            <div key={g} className="grid gap-x-6 sm:grid-cols-[120px_1fr]">
+              <h3 className="head pt-2.5 text-lg text-accent">{GROUP_LABEL[g]}</h3>
+              <div>
+                {(events.length > 0 || deadlines.length > 0) && (
+                  <ul className="space-y-1">
+                    {events.map((e, i) => <PlainRow key={`e${i}`} e={e} icon="calendar" savedKeys={savedKeys} toggleSave={toggleSave} />)}
+                    {deadlines.map((e, i) => <PlainRow key={`d${i}`} e={e} icon="school" savedKeys={savedKeys} toggleSave={toggleSave} />)}
+                  </ul>
+                )}
+                {tasks.length > 0 && <TodoList tasks={tasks} done={done} toggleDone={toggleDone} savedKeys={savedKeys} toggleSave={toggleSave} />}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+      <SchoolBlock school={school} />
+      <ProjectsBlock data={data} />
+      <MailBlock data={data} />
+    </>
+  );
+}
+
+function Folded({ id, title, aside, children }: { id: string; title: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <details id={id} className="themed group scroll-mt-24 rounded-card border border-line bg-surface">
+      <summary className="flex cursor-pointer list-none items-center gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+        <Icon name="back" className="size-4 shrink-0 rotate-180 text-muted transition-transform group-open:rotate-[270deg]" />
+        <span className="head flex-1 text-lg text-ink">{title}</span>
+        {aside && <span className="font-ui text-xs font-semibold text-muted">{aside}</span>}
+      </summary>
+      <div className="border-t border-line px-5 py-4">{children}</div>
+    </details>
+  );
+}
+
+function FocusLayout({ plan, school, data, done, toggleDone, savedKeys, toggleSave }: LayoutProps) {
+  const action = data?.email?.sections.find((s) => s.key === 'action')?.emails ?? [];
+  const overdue = plan.todos.filter((t) => t.overdue && !done.includes(entryKey(t)));
+  const open = plan.todos.filter((t) => !t.overdue && !done.includes(entryKey(t)));
+  // Overdue work first, then today's deadlines, the first meeting, an email to answer, then other tasks.
+  const picks: ({ type: 'task' | 'plain'; e: Entry; icon?: IconName } | { type: 'mail'; m: MailLine })[] = [
+    ...overdue.map((e) => ({ type: 'task' as const, e })),
+    ...dueToday(school).map((e) => ({ type: 'plain' as const, e, icon: 'school' as IconName })),
+    ...plan.events.slice(0, 1).map((e) => ({ type: 'plain' as const, e, icon: 'calendar' as IconName })),
+    ...action.slice(0, 1).map((m) => ({ type: 'mail' as const, m })),
+    ...open.map((e) => ({ type: 'task' as const, e })),
+  ].slice(0, 3);
+  const pickedTasks = picks.flatMap((p) => (p.type === 'task' ? [entryKey(p.e)] : []));
+  const rest = plan.todos.filter((t) => !pickedTasks.includes(entryKey(t)));
+  return (
+    <>
+      <section aria-labelledby="todo" className="scroll-mt-24">
+        <SectionHead id="todo" title="Start here" aside={picks.length ? 'Your top three' : undefined} />
+        {picks.length === 0 ? <p className="text-muted">Nothing pressing today. Enjoy the open time.</p> : (
+          <ol className="space-y-3">
+            {picks.map((p, i) => (
+              <li key={i} className="themed flex items-start gap-4 rounded-card border border-line bg-surface p-4 shadow-card">
+                <span className="head grid size-9 shrink-0 place-items-center rounded-full bg-accent text-lg text-on-accent">{i + 1}</span>
+                <div className="min-w-0 flex-1">
+                  {p.type === 'task' && <TodoList tasks={[p.e]} done={done} toggleDone={toggleDone} savedKeys={savedKeys} toggleSave={toggleSave} />}
+                  {p.type === 'plain' && <ul><PlainRow e={p.e} icon={p.icon ?? 'calendar'} savedKeys={savedKeys} toggleSave={toggleSave} /></ul>}
+                  {p.type === 'mail' && (
+                    <div className="flex items-start gap-3 px-2 py-2.5">
+                      <span className="themed mt-0.5 grid size-[22px] shrink-0 place-items-center rounded-[6px] bg-accent-soft text-accent"><Icon name="mail" className="size-3.5" /></span>
+                      <span className="min-w-0"><span className="block text-ink">Reply to {p.m.from}</span><span className="mt-0.5 block font-ui text-xs font-semibold text-muted">{p.m.subject}</span></span>
+                    </div>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+      <div className="space-y-3">
+        {rest.length > 0 && (
+          <Folded id="also" title="Also on your list" aside={plural(rest.length, 'task')}>
+            <TodoList tasks={rest} done={done} toggleDone={toggleDone} savedKeys={savedKeys} toggleSave={toggleSave} />
+          </Folded>
+        )}
+        <Folded id="rhythm" title="Today's meetings" aside={plan.events.length ? plural(plan.events.length, 'meeting') : 'None'}>
+          <Rhythm events={plan.events} savedKeys={savedKeys} toggleSave={toggleSave} />
+        </Folded>
+        <Folded id="school" title="School" aside={school.assignments.length ? plural(school.assignments.length, 'assignment') : 'Canvas'}>
+          <SchoolSection school={school} />
+        </Folded>
+        <Folded id="projects" title="Projects in progress" aside={data?.projects?.cards.length ? plural(data.projects.cards.length, 'card') : 'Trello'}>
+          <ProjectsSection projects={data?.projects} />
+        </Folded>
+        <Folded id="mail" title="Important emails" aside="Last 24 hours">
+          <EmailSection email={data?.email ?? null} source={data?.sources.find((x) => x.name === 'Gmail')} />
+        </Folded>
+      </div>
+    </>
+  );
+}
+
 function TodoList({ tasks, done, toggleDone, savedKeys, toggleSave }: {
   tasks: Entry[]; done: string[]; toggleDone: (e: Entry) => void; savedKeys: string[]; toggleSave: (e: Entry) => void;
 }) {
@@ -1237,12 +1440,13 @@ function museGuidance(id: MuseId, c: DayContext): { lead: string; body: string }
 // enforces it too: lib/store.js mergeState).
 const GUIDE_LOCK_DAYS = 7;
 interface GuideLock { firstTime: boolean; locked: boolean; until: Date | null }
-function GuideNote({ lock, className = '' }: { lock: GuideLock; className?: string }) {
+function GuideNote({ lock, className = '', what = 'guide' }: { lock: GuideLock; className?: string; what?: 'guide' | 'layout' }) {
+  const thing = what === 'guide' ? 'your guide' : 'the layout';
   const text = lock.firstTime
-    ? 'Pick freely now. Once you start, you can change your guide once a week.'
+    ? `Pick freely now. Once you start, you can change ${thing} once a week.`
     : lock.locked && lock.until
-      ? `You can change your guide once a week. Next change: ${lock.until.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}.`
-      : 'You can change your guide once a week. Picking a new one now starts the week again.';
+      ? `You can change ${thing} once a week. Next change: ${lock.until.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}.`
+      : `You can change ${thing} once a week. Picking a new one now starts the week again.`;
   return (
     <p className={cx('flex items-start gap-1.5 font-ui text-xs font-semibold text-muted', className)}>
       {lock.locked && <Icon name="lock" className="mt-px size-3.5 shrink-0" />}{text}
@@ -2111,8 +2315,8 @@ function ProfilePage({ account, profile, theme, now, connectNotice, onBack, onEd
    Settings dialog
    ============================================================ */
 
-function Settings({ open, onClose, name, setName, museId, setMuse, theme, setTheme, lock }: {
-  lock: GuideLock;
+function Settings({ open, onClose, name, setName, museId, setMuse, theme, setTheme, lock, layout, setLayout, layoutLock }: {
+  lock: GuideLock; layout: Layout; setLayout: (l: Layout) => void; layoutLock: GuideLock;
   open: boolean; onClose: () => void; name: string; setName: (n: string) => void;
   museId: MuseId; setMuse: (m: MuseId) => void; theme: Theme; setTheme: (t: Theme) => void;
 }) {
@@ -2137,6 +2341,19 @@ function Settings({ open, onClose, name, setName, museId, setMuse, theme, setThe
           className="themed mt-1.5 w-full rounded-control border border-line bg-bg px-4 py-2.5 font-ui text-ink focus:border-accent focus:outline-none" />
         <p className="mt-5 font-ui text-xs font-bold text-muted">Design</p>
         <div className="mt-1.5"><ThemeSwitcher theme={theme} setTheme={setTheme} /></div>
+        <p className="mt-5 font-ui text-xs font-bold text-muted">Brief layout</p>
+        <div role="radiogroup" aria-label="Brief layout" className="mt-1.5 grid gap-2 sm:grid-cols-3">
+          {LAYOUTS.map((l) => (
+            <button key={l.id} type="button" role="radio" aria-checked={l.id === layout} onClick={() => setLayout(l.id)}
+              disabled={layoutLock.locked && l.id !== layout}
+              className={cx('themed rounded-control border p-3 text-left disabled:cursor-not-allowed disabled:opacity-40',
+                l.id === layout ? 'border-accent bg-accent-soft' : 'border-line enabled:hover:bg-surface-2')}>
+              <span className="block font-ui text-[13px] font-bold text-ink">{l.label}</span>
+              <span className="mt-1 block font-ui text-[11px] leading-snug text-muted">{l.blurb}</span>
+            </button>
+          ))}
+        </div>
+        <GuideNote lock={layoutLock} what="layout" className="mt-2" />
         <p className="mt-5 font-ui text-xs font-bold text-muted">Guide</p>
         <div role="radiogroup" aria-label="Guide" className="mt-1.5 grid grid-cols-4 gap-2 sm:grid-cols-6">
           {MUSES.map((m) => (
@@ -2168,6 +2385,8 @@ export default function App() {
   // Whether first-time setup is done, and when the guide was last locked in (see GUIDE_LOCK_DAYS).
   const [onboarded, setOnboarded] = useState(false);
   const [guideChangedAt, setGuideChangedAt] = useState<string | null>(null);
+  const [layout, setLayoutState] = useState<Layout>('sections');
+  const [layoutChangedAt, setLayoutChangedAt] = useState<string | null>(null);
   // undefined while checking, null when signed out.
   const [account, setAccount] = useState<Account | null | undefined>(undefined);
   const [notice, setNotice] = useState('');
@@ -2271,6 +2490,8 @@ export default function App() {
         setProfile(nextProfile);
         setOnboarded(Boolean(state.onboarded));
         setGuideChangedAt(state.profile?.museChangedAt ?? null);
+        setLayoutState(state.layout ?? 'sections');
+        setLayoutChangedAt(state.layoutChangedAt ?? null);
         setDoneMap(state.done ?? {});
         setSavedMap(state.saved ?? {});
         setStage(state.onboarded ? 'ready' : 'onboarding');
@@ -2399,6 +2620,14 @@ export default function App() {
   };
   const guideUntil = onboarded && guideChangedAt ? new Date(Date.parse(guideChangedAt) + GUIDE_LOCK_DAYS * 864e5) : null;
   const guideLock: GuideLock = { firstTime: !onboarded, locked: Boolean(guideUntil && now < guideUntil), until: guideUntil };
+  const layoutUntil = layoutChangedAt ? new Date(Date.parse(layoutChangedAt) + GUIDE_LOCK_DAYS * 864e5) : null;
+  const layoutLock: GuideLock = { firstTime: !onboarded, locked: Boolean(onboarded && layoutUntil && now < layoutUntil), until: layoutUntil };
+  const chooseLayout = (l: Layout) => {
+    if (l === layout || layoutLock.locked) return;
+    setLayoutState(l);
+    if (onboarded) setLayoutChangedAt(new Date().toISOString());
+    save({ layout: l });
+  };
   const chooseGuide = (m: MuseId) => {
     if (m === profile.muse || guideLock.locked) return;
     setProfile((p) => ({ ...p, muse: m }));
@@ -2496,31 +2725,16 @@ export default function App() {
             <>
               <AudioBrief script={script} minutes={minutes} />
 
-              <section aria-labelledby="todo" className="scroll-mt-24">
-                <SectionHead id="todo" title="To-do list" aside={plan.todos.length ? `${doneCount} of ${plan.todos.length} done` : undefined} />
-                <TodoList tasks={plan.todos} done={done} toggleDone={toggleDone} savedKeys={savedKeys} toggleSave={toggleSave} />
-              </section>
-
-              <section aria-labelledby="projects" className="scroll-mt-24">
-                <SectionHead id="projects" title="Projects in progress"
-                  aside={<span className="inline-flex items-center gap-1.5"><TrelloLogo className="size-4" />{data?.projects?.cards.length ? `${data.projects.board}, ${plural(data.projects.cards.length, 'card')}` : 'Trello'}</span>} />
-                <ProjectsSection projects={data?.projects} />
-              </section>
-
-              <section aria-labelledby="school" className="scroll-mt-24">
-                <SectionHead id="school" title="School" aside={<span className="inline-flex items-center gap-1.5"><CanvasLogo className="size-4" />{school.assignments.length ? plural(school.assignments.length, 'assignment') : 'Canvas'}</span>} />
-                <SchoolSection school={school} />
-              </section>
-
-              <section aria-labelledby="rhythm" className="scroll-mt-24">
-                <SectionHead id="rhythm" title="Today's rhythm" aside={plan.events.length ? plural(plan.events.length, 'meeting') : undefined} />
-                <Rhythm events={plan.events} savedKeys={savedKeys} toggleSave={toggleSave} />
-              </section>
-
-              <section aria-labelledby="mail" className="scroll-mt-24">
-                <SectionHead id="mail" title="Important emails" aside="Last 24 hours" />
-                <EmailSection email={data?.email ?? null} source={data?.sources.find((x) => x.name === 'Gmail')} />
-              </section>
+              <div className="-mt-6 flex items-center gap-2 font-ui text-xs font-semibold text-muted">
+                <span>Layout: {LAYOUTS.find((l) => l.id === layout)?.label}</span>
+                <button type="button" onClick={() => setSettingsOpen(true)} className="text-accent hover:underline">Change</button>
+              </div>
+              {(() => {
+                const props: LayoutProps = { plan, school, data, done, doneCount, toggleDone, savedKeys, toggleSave };
+                if (layout === 'timeline') return <TimelineLayout {...props} />;
+                if (layout === 'focus') return <FocusLayout {...props} />;
+                return <SectionsLayout {...props} />;
+              })()}
             </>
           )}
 
@@ -2547,6 +2761,7 @@ export default function App() {
       <Settings open={settingsOpen} onClose={() => setSettingsOpen(false)}
         name={profile.name} setName={(n) => setProfile((p) => ({ ...p, name: n }))}
         museId={profile.muse} setMuse={chooseGuide} lock={guideLock}
+        layout={layout} setLayout={chooseLayout} layoutLock={layoutLock}
         theme={theme} setTheme={setTheme} />
     </div>
   );

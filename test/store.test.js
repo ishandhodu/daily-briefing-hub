@@ -114,3 +114,20 @@ test('guide: someone who finished setup before the lock existed can change once,
   assert.equal(s.profile.muse, 'grub');
   assert.equal(mergeState(s, { profile: { muse: 'ward' } }, new Date('2026-12-12T12:00:00Z')).profile.muse, 'grub');
 });
+
+test('brief layout: three choices, free before setup ends, then one change a week', () => {
+  const day = (n) => new Date(Date.UTC(2026, 11, n, 12));
+  assert.equal(cleanPatch({ layout: 'grid' }).layout, undefined, 'unknown layouts are dropped');
+  assert.equal(cleanPatch({ layoutChangedAt: '2000-01-01' }).layoutChangedAt, undefined);
+  let s = mergeState(null, { layout: 'timeline' }, day(1));
+  s = mergeState(s, { layout: 'focus' }, day(1));
+  assert.deepEqual([s.layout, s.layoutChangedAt], ['focus', undefined]);
+  s = mergeState(s, { onboarded: true }, day(1));
+  s = mergeState(s, { layout: 'timeline' }, day(2));
+  assert.deepEqual([s.layout, s.layoutChangedAt], ['timeline', day(2).toISOString()]);
+  s = mergeState(s, { layout: 'sections' }, day(5));
+  assert.equal(s.layout, 'timeline', 'locked for the week');
+  s = mergeState(s, { layout: 'sections' }, day(9));
+  assert.equal(s.layout, 'sections');
+  assert.equal(mergeState(s, { layout: 'sections' }, day(10)).layoutChangedAt, day(9).toISOString(), 'same layout changes nothing');
+});

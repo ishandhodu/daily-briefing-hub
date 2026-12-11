@@ -7,11 +7,12 @@ import { makeStore, KEEP_DAYS } from '../lib/store.js';
 import { gatherToday } from '../lib/gather.js';
 import { askModel } from '../lib/model.js';
 import { buildBrief } from './briefing.js';
+import { DEFAULT_QUESTION as QUESTION } from '../lib/prompt.js';
 import { todayBounds } from '../lib/today.js';
 
 export const config = { maxDuration: 300 };
 
-export const QUESTION = 'What do I have to do today?';
+export { DEFAULT_QUESTION as QUESTION } from '../lib/prompt.js';
 export const ACTIVE_DAYS = 14;
 const AT_ONCE = 3;
 // After an outage Vercel delivers missed runs late; a brief built at noon isn't a morning brief.

@@ -8,9 +8,11 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
 
 const BOARDS = 'https://api.trello.com/1/members/me/boards?filter=open&fields=id,name&key=k&token=t';
 const cardsUrl = (id) => `https://api.trello.com/1/boards/${id}/cards?fields=name,due,dueComplete&filter=open&key=k&token=t`;
-// Fake fetch routed by exact URL; unknown URLs fail the test.
+// Fake fetch routed by exact URL; unknown URLs fail the test, except a board's lists
+// (looked up while searching for the projects list), which default to none.
 const routed = (routes, seen = []) => async (u) => {
   seen.push(u);
+  if (!(u in routes) && /\/boards\/[^/]+\/lists\?/.test(u)) return { ok: true, status: 200, json: async () => [] };
   if (!(u in routes)) assert.fail(`unexpected request ${u}`);
   return routes[u];
 };
@@ -27,7 +29,7 @@ test('Trello: keeps open cards due today only', async () => {
     ]),
   }, seen);
   const r = await fetchTrello('k', 't', bounds, f);
-  assert.deepEqual(seen, [BOARDS, cardsUrl('b1')]);
+  assert.deepEqual(seen.filter((u) => !u.includes('/lists?')), [BOARDS, cardsUrl('b1')]);
   assert.equal(r.name, 'Trello');
   assert.equal(r.items.length, 1);
   assert.deepEqual(r.items[0], {
@@ -86,9 +88,10 @@ test('Trello: network error does not leak credentials', async () => {
 const listsUrl = (id) => `https://api.trello.com/1/boards/${id}/lists?filter=open&fields=name&key=k&token=t`;
 const listCardsUrl = (id) => `https://api.trello.com/1/lists/${id}/cards?fields=name,desc,due,dueComplete,labels,badges,shortUrl&key=k&token=t`;
 const PROJECT_ROUTES = {
-  [BOARDS]: ok([{ id: 'b1', name: 'Groceries' }, { id: 'b9', name: 'DXDUS Board' }]),
+  [BOARDS]: ok([{ id: 'b1', name: 'Groceries' }, { id: 'b9', name: 'Studio Board' }, { id: 'b10', name: 'Later' }]),
   [cardsUrl('b1')]: ok([]),
   [cardsUrl('b9')]: ok([]),
+  [cardsUrl('b10')]: ok([]),
   [listsUrl('b9')]: ok([{ id: 'l1', name: 'Ideas' }, { id: 'l2', name: 'Projects In-Progress' }, { id: 'l3', name: 'Done' }]),
   [listCardsUrl('l2')]: ok([
     {
@@ -99,13 +102,13 @@ const PROJECT_ROUTES = {
   ]),
 };
 
-test('Trello: lists every card in the in-progress list of the dxdus board', async () => {
+test('Trello: finds the first board with an in-progress list and lists its cards', async () => {
   const seen = [];
   const r = await fetchTrello('k', 't', bounds, routed(PROJECT_ROUTES, seen));
   assert.equal(r.ok, true);
   assert.deepEqual(r.items, [], 'project cards are not today items');
-  assert.equal(seen.includes(listsUrl('b1')), false, 'other boards are left alone');
-  assert.deepEqual([r.projects.board, r.projects.list, r.projects.error], ['DXDUS Board', 'Projects In-Progress', null]);
+  assert.equal(seen.includes(listsUrl('b10')), false, 'the search stops at the first match');
+  assert.deepEqual([r.projects.board, r.projects.list, r.projects.error], ['Studio Board', 'Projects In-Progress', null]);
   assert.deepEqual(r.projects.cards, [
     {
       title: 'Brand refresh', url: 'https://trello.com/c/abc', due: '2026-12-04T17:00:00.000Z', dueLabel: 'Yesterday, 12:00 PM',
@@ -120,8 +123,11 @@ test('Trello: says which board or list is missing instead of failing', async () 
   assert.deepEqual(noBoard.projects, { board: null, list: null, lists: [], cards: [], error: null });
 
   const routes = { ...PROJECT_ROUTES, [listsUrl('b9')]: ok([{ id: 'l1', name: 'Ideas' }]) };
-  const noList = await fetchTrello('k', 't', bounds, routed(routes));
-  assert.deepEqual([noList.projects.board, noList.projects.list, noList.projects.lists], ['DXDUS Board', null, ['Ideas']]);
+  const nowhere = await fetchTrello('k', 't', bounds, routed(routes));
+  assert.deepEqual([nowhere.projects.board, nowhere.projects.list], [null, null]);
+  // A pinned board (TRELLO_PROJECT_BOARD) with no such list says which lists it has.
+  const noList = await fetchTrello('k', 't', bounds, routed(routes), { board: 'studio' });
+  assert.deepEqual([noList.projects.board, noList.projects.list, noList.projects.lists], ['Studio Board', null, ['Ideas']]);
 
   const broken = await fetchTrello('k', 't', bounds, routed({ ...PROJECT_ROUTES, [listCardsUrl('l2')]: { ok: false, status: 500 } }));
   assert.deepEqual([broken.ok, broken.projects.error], [true, 'HTTP 500']);
@@ -129,6 +135,6 @@ test('Trello: says which board or list is missing instead of failing', async () 
 
 test('Trello: the board and list names can be changed', async () => {
   const routes = { ...PROJECT_ROUTES, [listCardsUrl('l1')]: ok([{ name: 'Someday', badges: {} }]) };
-  const r = await fetchTrello('k', 't', bounds, routed(routes), { board: 'dxdus board', list: 'ideas' });
+  const r = await fetchTrello('k', 't', bounds, routed(routes), { board: 'studio board', list: 'ideas' });
   assert.deepEqual(r.projects.cards.map((c) => c.title), ['Someday']);
 });

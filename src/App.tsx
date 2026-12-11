@@ -48,7 +48,7 @@ interface Weather { place: string; temp: number; high: number; low: number; code
    Constants
    ============================================================ */
 
-const QUESTION = 'What do I have to do today?';
+const QUESTION = 'What do I have to do today?'; // same as DEFAULT_QUESTION in lib/prompt.js
 // Browser storage. Only the theme is still kept here; the rest lives on the server.
 // The old keys are read once, on a person's first sign-in, then removed.
 const KEY = {
@@ -99,8 +99,8 @@ const WEATHER_TEXT: Record<number, string> = {
   95: 'Thunderstorm', 96: 'Thunderstorm', 99: 'Thunderstorm',
 };
 
-// Babson College, used until (or unless) the browser shares a location.
-const HOME = { lat: 42.2968, lon: -71.2662, place: 'Wellesley, MA' };
+// New York City (the brief's time zone), used until (or unless) the browser shares a location.
+const HOME = { lat: 40.7128, lon: -74.006, place: 'New York, NY' };
 
 /* ============================================================
    Small helpers and hooks
@@ -206,7 +206,7 @@ const entryKey = (e: Entry) => `${e.title}|${e.sources.join(',')}`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const SOURCE_NAMES: Record<string, string> = {
   'Google (personal)': 'Google Calendar',
-  Outlook: 'Babson calendar',
+  Outlook: 'Outlook calendar',
 };
 const sourceName = (s: string) => SOURCE_NAMES[s] ?? s;
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
@@ -246,7 +246,7 @@ function useWeather(): Weather | null | 'error' {
           const region = (g.principalSubdivisionCode || '').split('-')[1] || g.countryName || '';
           load(lat, lon, city ? `${city}${region ? `, ${region}` : ''}` : 'Current location');
         });
-    }, () => { /* declined: keep Wellesley */ }, { timeout: 10000, maximumAge: 30 * 60 * 1000 });
+    }, () => { /* declined: keep the default place */ }, { timeout: 10000, maximumAge: 30 * 60 * 1000 });
     const id = setInterval(() => { if (!document.hidden) load(spot.lat, spot.lon, spot.place); }, 30 * 60 * 1000);
     return () => { alive = false; clearInterval(id); };
   }, []);
@@ -599,7 +599,7 @@ function GoogleG({ className }: { className?: string }) {
 
 const FEATURES: { art: SpriteName; text: string }[] = [
   { art: 'check', text: 'A to-do list with overdue tasks first' },
-  { art: 'calendar', text: 'Meetings from your Gmail and Babson calendars' },
+  { art: 'calendar', text: 'Meetings from your Google and Outlook calendars' },
   { art: 'book', text: 'Canvas assignments due in the next two weeks' },
   { art: 'mail', text: 'Email sorted into action items, job alerts, finance and spam' },
 ];
@@ -646,7 +646,7 @@ const CONNECTORS: { id: string; name: string; what: string; icon: IconName }[] =
   { id: 'trello', name: 'Trello', what: 'Projects in progress', icon: 'board' },
   { id: 'canvas', name: 'Canvas', what: 'Assignments for school', icon: 'school' },
   { id: 'gcal', name: 'Google Calendar', what: 'Personal meetings', icon: 'calendar' },
-  { id: 'outlook', name: 'Outlook', what: 'Babson meetings', icon: 'calendar' },
+  { id: 'outlook', name: 'Outlook', what: 'Outlook calendar meetings', icon: 'calendar' },
   { id: 'gmail', name: 'Gmail', what: 'Important emails', icon: 'mail' },
 ];
 const STEPS = ['Welcome', 'Connect', 'Guide', 'Look', 'Ready'];
@@ -1287,7 +1287,7 @@ function MusePanel({ museId, setMuse, ctx }: { museId: MuseId; setMuse: (id: Mus
 
 function ProjectsSection({ projects }: { projects: Projects | null | undefined }) {
   if (!projects) return <p className="text-muted">Trello isn't connected, so there are no projects to show.</p>;
-  if (!projects.board) return <p className="text-muted">No Trello board with "dxdus" in its name was found.</p>;
+  if (!projects.board) return <p className="text-muted">Add a list with "in progress" in its name to any Trello board, and its cards show up here.</p>;
   if (projects.error && !projects.cards.length) return <p className="text-warn">The {projects.board} cards could not be loaded. Try refreshing.</p>;
   if (!projects.list) {
     return (
@@ -1438,9 +1438,18 @@ function OutlookLogo({ className = 'size-8' }: { className?: string }) {
   return <img src="/logos/outlook.png" alt="" aria-hidden="true" draggable={false} className={cx('object-contain', className)} />;
 }
 
+// Mail sent to a school address. Kept under the 'outlook' key so saved briefs still read.
+function SchoolMailLogo({ className = 'size-8' }: { className?: string }) {
+  return (
+    <span aria-hidden="true" className={cx('grid shrink-0 place-items-center rounded-[22%] bg-accent-soft text-accent', className)}>
+      <Icon name="school" className="size-[62%]" />
+    </span>
+  );
+}
+
 const INBOXES: { key: 'gmail' | 'outlook'; title: string; Logo: typeof GmailLogo; empty: string }[] = [
   { key: 'gmail', title: 'Gmail', Logo: GmailLogo, empty: 'No new Gmail in the last 24 hours.' },
-  { key: 'outlook', title: 'Outlook', Logo: OutlookLogo, empty: 'No Babson mail yet. Forward your Babson Outlook mail to Gmail and it shows up here.' },
+  { key: 'outlook', title: 'School', Logo: SchoolMailLogo, empty: 'No school email yet. Forward your school email to Gmail and it shows up here.' },
 ];
 
 function EmailSection({ email, source }: { email: Brief['email']; source?: Source }) {

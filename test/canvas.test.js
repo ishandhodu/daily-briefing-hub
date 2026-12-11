@@ -59,12 +59,12 @@ test('fetchCanvas reads the feed once for today and for the School list', async 
 test('fetchCanvas explains a wrong or broken link in plain words, without fetching bad links', async () => {
   let calls = 0;
   const page = async () => { calls++; return { ok: true, status: 200, text: async () => '<!doctype html><title>Log in to Canvas</title>' }; };
-  const wrong = await fetchCanvas('https://babson.instructure.com/calendar', bounds, page);
+  const wrong = await fetchCanvas('https://school.instructure.com/calendar', bounds, page);
   assert.match(wrong.error, /isn't the Canvas calendar feed link/);
-  assert.equal((await fetchCanvas('babson calendar', bounds, page)).error, 'That is not a link. Paste the full feed address');
+  assert.equal((await fetchCanvas('school calendar', bounds, page)).error, 'That is not a link. Paste the full feed address');
   assert.equal(calls, 0);
-  const html = await fetchCanvas('https://babson.instructure.com/feeds/calendars/user_k.ics', bounds, page);
+  const html = await fetchCanvas('https://school.instructure.com/feeds/calendars/user_k.ics', bounds, page);
   assert.match(html.error, /opened a web page, not a calendar feed/);
-  const expired = await fetchCanvas(' https://babson.instructure.com/feeds/calendars/user_k.ics ', bounds, async () => ({ ok: false, status: 401 }));
+  const expired = await fetchCanvas(' https://school.instructure.com/feeds/calendars/user_k.ics ', bounds, async () => ({ ok: false, status: 401 }));
   assert.equal(expired.error, 'Feed link is private or expired. Copy a fresh one');
 });

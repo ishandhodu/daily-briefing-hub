@@ -22,6 +22,14 @@ function memoryStore() {
     rows,
     async getBrief(userId, day) { return rows.get(`${userId}|${day}`) ?? null; },
     async putBrief(userId, day, row) { rows.set(`${userId}|${day}`, structuredClone(row)); },
+    usage: new Map(),
+    async claimModelCall(userId, day, limit) {
+      const key = `${userId}|${day}`;
+      const n = this.usage.get(key) ?? 0;
+      if (n >= limit) return null;
+      this.usage.set(key, n + 1);
+      return n + 1;
+    },
   };
 }
 
@@ -371,7 +379,7 @@ test('briefing: with no tools connected the empty brief says so', async () => {
 
 test('briefing: a failed save still returns the brief', async (t) => {
   const log = t.mock.method(console, 'error', () => {});
-  const store = { getBrief: async () => null, putBrief: async () => { throw new Error('db write failed'); } };
+  const store = { getBrief: async () => null, putBrief: async () => { throw new Error('db write failed'); }, claimModelCall: async () => 1 };
   const res = await run(setup({ store }).handler, { question: 'q' });
   assert.equal(res.body.status, 'ok');
   assert.deepEqual(log.mock.calls[0].arguments, ['briefing: save failed:', 'db write failed']);

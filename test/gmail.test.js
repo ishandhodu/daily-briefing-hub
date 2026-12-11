@@ -13,7 +13,7 @@ const plain = (encoding = '7bit', charset = 'utf-8') => ({
   ],
 });
 
-function msg(uid, { from = { name: 'Prof. Lee', address: 'lee@babson.edu' }, subject = `Subject ${uid}`, at = '2026-12-05T13:00:00Z', seen = false, structure = plain(), body = `Body ${uid}`, category } = {}) {
+function msg(uid, { from = { name: 'Prof. Lee', address: 'lee@school.edu' }, subject = `Subject ${uid}`, at = '2026-12-05T13:00:00Z', seen = false, structure = plain(), body = `Body ${uid}`, category } = {}) {
   return { uid, from, subject, at, seen, structure, body, category };
 }
 
@@ -144,17 +144,20 @@ test('snippetFrom decodes base64, quoted-printable, charsets and HTML', () => {
 });
 
 test('snippetFrom cuts quoted replies and long text', () => {
-  const reply = Buffer.from('Sounds good.\r\nOn Fri, Dec 4, 2026 at 9:00 AM Lee <lee@babson.edu> wrote:\r\n> old text');
+  const reply = Buffer.from('Sounds good.\r\nOn Fri, Dec 4, 2026 at 9:00 AM Lee <lee@school.edu> wrote:\r\n> old text');
   assert.equal(snippetFrom(reply, {}), 'Sounds good.');
   const long = snippetFrom(Buffer.from('word '.repeat(100)), {});
   assert.ok(long.length <= 200);
   assert.ok(long.endsWith('…'));
 });
 
-test('accountOf: mail sent to a babson.edu address belongs to the Outlook account', () => {
-  assert.equal(accountOf({ to: [{ address: 'IDHODAPKAR1@babson.edu' }] }), 'outlook');
-  assert.equal(accountOf({ to: [{ address: 'me@gmail.com' }], cc: [{ address: 'x@mail.babson.edu' }] }), 'outlook');
+test('accountOf: mail sent to any school address goes in the School card', () => {
+  assert.equal(accountOf({ to: [{ address: 'STUDENT1@state.edu' }] }), 'outlook');
+  assert.equal(accountOf({ to: [{ address: 'me@gmail.com' }], cc: [{ address: 'x@mail.college.edu' }] }), 'outlook');
+  assert.equal(accountOf({ to: [{ address: 'me@uni.ac.uk' }] }), 'outlook');
+  assert.equal(accountOf({ to: [{ address: 'me@uni.edu.au' }] }), 'outlook');
   assert.equal(accountOf({ to: [{ address: 'me@gmail.com' }] }), 'gmail');
-  assert.equal(accountOf({ to: [{ address: 'me@notbabson.edu' }] }), 'gmail');
+  assert.equal(accountOf({ to: [{ address: 'me@education.com' }] }), 'gmail');
+  assert.equal(accountOf({ to: [{ address: 'me@edu.example.com' }] }), 'gmail');
   assert.equal(accountOf(undefined), 'gmail');
 });

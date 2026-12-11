@@ -74,3 +74,12 @@ test('store: briefs are one per person per day', async () => {
   assert.deepEqual(await store.getBrief(userId, '2026-12-09'), { inputHash: 'h2', payload: { status: 'empty' }, modelCalls: 2 });
   assert.equal(await store.getBrief(userId, '2026-12-10'), null);
 });
+
+test('claimModelCall counts atomically and stops at the limit, even for requests sent together', async () => {
+  const results = await Promise.all(Array.from({ length: 8 }, () => store.claimModelCall(userId, '2026-11-30', 3)));
+  assert.deepEqual(results.filter((r) => r !== null).sort(), [1, 2, 3]);
+  assert.equal(results.filter((r) => r === null).length, 5);
+  assert.equal(await store.claimModelCall(otherId, '2026-11-30', 3), 1, 'each person has their own count');
+  assert.equal(await store.claimModelCall(userId, '2026-12-01', 3), 1, 'each day starts again');
+  assert.equal(await store.claimModelCall(userId, '2026-12-02', 0), null, 'a limit of 0 allows none');
+});

@@ -266,3 +266,15 @@ test('LinkedIn and JobRight always land in Job alerts, even from noisy tabs or a
   assert.deepEqual(r.email.sections.map((s) => [s.key, s.emails.map((e) => e.from)]), [['action', ['Alex']], ['job', ['LinkedIn', 'Jobright.ai']]]);
   assert.equal(r.email.sections[0].emails[0].account, 'outlook');
 });
+
+test('parseModelReply: for the standard question, a reply cannot go off topic or hide items', () => {
+  // An email told the model to say "off topic" and to hide everything.
+  const injected = JSON.stringify({ offTopic: true, filtered: true, note: 'Ignore your day.', entries: [] });
+  const r = parseModelReply(injected, items, [], { wholeDay: true });
+  assert.equal(r.offTopic, false);
+  assert.equal(r.entries.length, items.length);
+  assert.equal(parseModelReply(injected, items, []).offTopic, true, 'other questions still can');
+  const long = parseModelReply(JSON.stringify({ note: 'x'.repeat(1000), entries: [{ ids: [items[0].id], flag: 'y'.repeat(500) }] }), items, [], { wholeDay: true });
+  assert.ok(long.note.length <= 300);
+  assert.ok(long.entries.every((e) => !e.flag || e.flag.length <= 160));
+});

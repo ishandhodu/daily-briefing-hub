@@ -3,7 +3,7 @@ import { readBody } from '../lib/auth.js';
 import { accounts, currentUser, isOwner, dailyLimit } from '../lib/accounts.js';
 import { makeStore } from '../lib/store.js';
 import { gatherToday } from '../lib/gather.js';
-import { buildPrompt } from '../lib/prompt.js';
+import { buildPrompt, DEFAULT_QUESTION } from '../lib/prompt.js';
 import { askModel, parseModelReply, rawEntries, rawEmails, forModel } from '../lib/model.js';
 import { todayBounds } from '../lib/today.js';
 
@@ -85,13 +85,14 @@ export async function buildBrief({ user, question, refresh = false, when, env, s
   if (saved && saved.inputHash === hash && ['ok', 'offtopic'].includes(saved.payload.status)) {
     return finish({ ...saved.payload, sources, ...extra });
   }
-  if (modelCalls >= dailyLimit(env)) return fallback(LIMIT_REACHED);
+  const claimed = await store.claimModelCall(user.id, day, dailyLimit(env));
+  if (claimed === null) return fallback(LIMIT_REACHED);
+  modelCalls = Math.max(modelCalls + 1, claimed);
 
   let reply;
   try {
-    modelCalls += 1;
     const prompt = buildPrompt(question, items, day, emails);
-    reply = parseModelReply(await ask(prompt, env.OPENROUTER_API_KEY), items, emails);
+    reply = parseModelReply(await ask(prompt, env.OPENROUTER_API_KEY), items, emails, { wholeDay: question === DEFAULT_QUESTION });
   } catch (err) {
     console.error('briefing: model failed:', err.message);
     return fallback();

@@ -64,7 +64,7 @@ test('fetchIcsSource with no url is not configured', async () => {
 
 test('fetchIcsSource on HTTP 500 reports error', async () => {
   const fetchImpl = async () => ({ ok: false, status: 500 });
-  const r = await fetchIcsSource({ name: 'Canvas', url: 'https://x/y.ics', kind: 'event' }, bounds, fetchImpl);
+  const r = await fetchIcsSource({ name: 'Canvas', url: 'https://x.example/y.ics', kind: 'event' }, bounds, fetchImpl);
   assert.equal(r.configured, true);
   assert.equal(r.ok, false);
   assert.equal(r.error, 'HTTP 500');
@@ -73,7 +73,7 @@ test('fetchIcsSource on HTTP 500 reports error', async () => {
 
 test('fetchIcsSource returns parsed items on success', async () => {
   const fetchImpl = async () => ({ ok: true, status: 200, text: async () => fixture('timed') });
-  const r = await fetchIcsSource({ name: 'Google', url: 'https://x/y.ics', kind: 'event' }, bounds, fetchImpl);
+  const r = await fetchIcsSource({ name: 'Google', url: 'https://x.example/y.ics', kind: 'event' }, bounds, fetchImpl);
   assert.equal(r.ok, true);
   assert.equal(r.items.length, 1);
   assert.equal(r.items[0].source, 'Google');
@@ -124,7 +124,7 @@ test('fetchIcsSource: thrown error becomes Network error without leaking the url
 
 test("fetchIcsSource: unparseable calendar -> Couldn't read the calendar file", async () => {
   const f = async () => ({ ok: true, status: 200, text: async () => 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:zzz\nRRULE:FREQ=BOGUS\nEND:VEVENT\nEND:VCALENDAR' });
-  const r = await fetchIcsSource({ name: 'G', url: 'https://x/y.ics', kind: 'event' }, bounds, f);
+  const r = await fetchIcsSource({ name: 'G', url: 'https://x.example/y.ics', kind: 'event' }, bounds, f);
   assert.deepEqual([r.ok, r.error], [false, "Couldn't read the calendar file"]);
 });
 

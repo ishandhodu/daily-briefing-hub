@@ -200,7 +200,7 @@ test('gmail api: reads the last day of inbox as emails, newest first, with tabs 
   const day = (h) => String(NOW.getTime() - h * 3600000);
   const msgs = {
     m1: { id: 'm1', internalDate: day(1), labelIds: ['INBOX', 'UNREAD'], snippet: 'Please reply by Friday',
-      payload: { headers: [{ name: 'From', value: 'Prof Lee <lee@school.edu>' }, { name: 'Subject', value: 'Essay' }, { name: 'To', value: 'me@babson.edu' }] } },
+      payload: { headers: [{ name: 'From', value: 'Prof Lee <lee@school.edu>' }, { name: 'Subject', value: 'Essay' }, { name: 'To', value: 'me@college.edu' }] } },
     m2: { id: 'm2', internalDate: day(3), labelIds: ['INBOX', 'CATEGORY_PROMOTIONS'], snippet: 'Sale',
       payload: { headers: [{ name: 'From', value: 'shop@store.com' }, { name: 'Subject', value: '' }, { name: 'To', value: 'me@gmail.com' }] } },
     m3: { id: 'm3', internalDate: day(30), labelIds: ['INBOX'], snippet: 'old', payload: { headers: [] } },
